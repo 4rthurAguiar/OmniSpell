@@ -1,0 +1,31 @@
+{
+  "manifest_version": 3,
+  "name": "Spellcheck — Corretor Ortográfico e Gramatical",
+  "short_name": "Spellcheck",
+  "version": "0.0.0",
+  "description": "Correção ortográfica e gramatical em tempo real em campos de texto (LanguageTool).",
+  "minimum_chrome_version": "110",
+  "permissions": ["storage", "activeTab", "contextMenus"],
+  "host_permissions": ["https://api.languagetool.org/*"],
+  "optional_host_permissions": ["http://*/*", "https://*/*"],
+  "background": { "service_worker": "background.js", "type": "module" },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content-loader.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_idle"
+    }
+  ],
+  "web_accessible_resources": [
+    { "resources": ["content-engine.js", "assets/*"], "matches": ["<all_urls>"] }
+  ],
+  "action": {
+    "default_popup": "popup/index.html",
+    "default_title": "Spellcheck",
+    "default_icon": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png" }
+  },
+  "options_page": "options/index.html",
+  "icons": { "16": "icons/icon16.png", "32": "icons/icon32.png", "48": "icons/icon48.png", "128": "icons/icon128.png" }
+}
