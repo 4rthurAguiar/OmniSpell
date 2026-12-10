@@ -1,0 +1,69 @@
+name: Release
+
+on:
+  push:
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag da release (ex.: v0.1.0). Vazio = v<versão do package.json>'
+        required: false
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm run typecheck
+      - run: npm test
+      - run: npm run build
+
+      - name: Definir tag
+        id: tag
+        env:
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then TAG="$GITHUB_REF_NAME"
+          elif [ -n "$INPUT_TAG" ]; then TAG="$INPUT_TAG"
+          else TAG="v$(node -p "require('./package.json').version")"; fi
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+
+      - name: Empacotar dist/
+        env:
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          (cd dist && zip -r "../OmniSpell-${TAG}.zip" .)
+          unzip -l "OmniSpell-${TAG}.zip" | grep -q ' manifest.json$'
+
+      - name: Criar ou atualizar a GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ steps.tag.outputs.tag }}
+        run: |
+          cat > notes.md <<NOTES
+          ## Instalação (Chrome ou Brave)
+
+          1. Baixe **OmniSpell-${TAG}.zip** em *Assets*, logo abaixo.
+          2. Extraia o arquivo em uma pasta permanente (por exemplo, \`Documentos/OmniSpell\`). Não apague essa pasta depois: o navegador carrega a extensão a partir dela.
+          3. Abra \`chrome://extensions\` (no Brave: \`brave://extensions\`).
+          4. Ative o **Modo do desenvolvedor** (canto superior direito).
+          5. Clique em **Carregar sem compactação** e escolha a pasta extraída (a que contém o \`manifest.json\`).
+
+          Para atualizar: extraia a nova versão na mesma pasta e clique em ↻ (Recarregar) no card do OmniSpell em \`chrome://extensions\`.
+          NOTES
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "OmniSpell-${TAG}.zip" --clobber
+            gh release edit "$TAG" --notes-file notes.md
+          else
+            gh release create "$TAG" "OmniSpell-${TAG}.zip" --title "OmniSpell ${TAG}" --notes-file notes.md --target "$GITHUB_SHA"
+          fi

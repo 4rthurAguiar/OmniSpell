@@ -4,6 +4,15 @@ Extensão para Chrome e Brave (Manifest V3) que corrige ortografia e gramática 
 usando **apenas provedores gratuitos** e verifica documentos do Google Docs (experimental). Implementação clean-room das 4 fases do
 `BLUEPRINT.md`, com [LanguageTool](https://languagetool.org/http-api/) como motor de correção.
 
+## Instalação rápida (sem Node.js/Git)
+
+1. Baixe o `OmniSpell-vX.Y.Z.zip` mais recente em [Releases](https://github.com/4rthurAguiar/OmniSpell/releases).
+2. Extraia em uma pasta permanente (o navegador carrega a extensão dela; não apague).
+3. Abra `chrome://extensions` (no Brave: `brave://extensions`), ative o **Modo do desenvolvedor**, clique em
+   **Carregar sem compactação** e escolha a pasta extraída (a que contém o `manifest.json`).
+
+Para compilar a partir do código-fonte, veja [Instalação (Chrome ou Brave)](#instalação-chrome-ou-brave) e [Desenvolvimento](#desenvolvimento).
+
 ## Funcionalidades
 
 - **Correção em tempo real** em `<textarea>`, `<input type="text|search">` e `contenteditable` (Gmail, Notion, LinkedIn, WhatsApp Web,
@@ -40,7 +49,12 @@ npm run build      # gera dist/
 npm run typecheck  # tsc --noEmit
 npm test           # node --test (+ jsdom), sem rede
 npm run build      # vite build + content scripts IIFE + verificação do dist/
+npm run package    # release/OmniSpell-v<versão>.zip com o conteúdo de dist/ na raiz
 ```
+
+Releases: ao fazer push de uma tag `v*` (ex.: `git tag v0.1.0 && git push origin v0.1.0`), o workflow
+`.github/workflows/release.yml` roda typecheck, testes e build e publica o `.zip` na página de Releases
+(também pode ser disparado manualmente em *Actions → Release → Run workflow*).
 
 `npm run build` termina com `verify-dist: OK` quando todo arquivo citado no `dist/manifest.json` (scripts, páginas e o que elas carregam,
 ícones) foi gerado. Os testes cobrem: segmentação, cache LRU, rebase de offsets e *Corrigir tudo* em ordem reversa, mapa de blocos do
