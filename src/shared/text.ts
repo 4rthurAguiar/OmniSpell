@@ -57,3 +57,8 @@ export function applyUserFilters(matches: Match[], text: string, settings: Pick<
       !(m.category === 'spelling' && words.has(text.slice(m.offset, m.offset + m.length).toLowerCase())),
   );
 }
+
+/** Applies replacements to a string from the highest offset down, skipping overlapping ones. */
+export function applyReplacements(text: string, edits: { offset: number; length: number; replacement: string }[]): string {
+  return fixAllOrder(edits).reduce((t, e) => t.slice(0, e.offset) + e.replacement + t.slice(e.offset + e.length), text);
+}

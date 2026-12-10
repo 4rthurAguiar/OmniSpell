@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <title>Spellcheck — playground de testes</title>
+  <title>OmniSpell — playground de testes</title>
   <style>
     body { font: 15px/1.5 system-ui, sans-serif; max-width: 760px; margin: 32px auto; padding: 0 16px; color: #1f2937; }
     h1 { font-size: 22px; } h2 { font-size: 16px; margin: 28px 0 6px; }
@@ -13,10 +13,13 @@
     .editor:focus, textarea:focus, input:focus { outline: 2px solid #93c5fd; }
     iframe { width: 100%; height: 170px; border: 1px dashed #cbd5e1; border-radius: 8px; }
     small { color: #6b7280; }
+    .scroller { height: 160px; overflow: auto; border: 1px dashed #94a3b8; border-radius: 8px; padding: 8px; }
+    .scroller .spacer { height: 120px; color: #94a3b8; }
+    .selectable { padding: 10px 12px; background: #f8fafc; border-radius: 8px; }
   </style>
 </head>
 <body>
-  <h1>Playground de testes</h1>
+  <h1>OmniSpell — playground de testes</h1>
   <p><small>Abra este arquivo no Chrome com a extensão carregada (ative “Permitir acesso a URLs de arquivo” nos detalhes da extensão), clique em um campo e espere ~1 s.</small></p>
 
   <h2>&lt;textarea&gt; (português)</h2>
@@ -35,6 +38,23 @@ Ontem eu fui no mercado e comprei pão, leite e ovo.</textarea>
     <p>Their is a error in this sentense. She go to school every days.</p>
   </div>
 
+  <h2>contenteditable com blocos aninhados (Fase 2)</h2>
+  <div class="editor" id="ce-blocks" contenteditable="true"><p>Primeiro paragrafo com um erro de acentuacao</p><ul><li>Item um com <b>erro</b> de concordancia: os menino</li><li>Item dois<br>quebrado com br e uma palavra errda</li></ul><div>Bloco div <span style="display:none">TEXTO OCULTO NAO DEVE SER VERIFICADO</span>visível no final.</div><p aria-hidden="true">aria-hidden: isso nao conta</p><p>Ultimo paragrafo, sem ponto final</p></div>
+
+  <h2>Campos dentro de um container com scroll</h2>
+  <div class="scroller">
+    <div class="spacer">Role este container: os sublinhados e o badge devem acompanhar e sumir quando o campo sair da área visível.</div>
+    <textarea>Texto dentro de container com scroll e um errro de digitação.</textarea>
+    <div class="editor" contenteditable="true"><p>Outro editor rico dentro do container com scroll, com um erro: excessão.</p></div>
+    <div class="spacer"></div>
+  </div>
+
+  <h2>Texto comum para "Verificar texto selecionado"</h2>
+  <p class="selectable">Selecione este parágrafo, clique com o botão direito e escolha “Verificar texto selecionado”. Ele tem alguns erros propositais: a gente fomos no mercado e comprou muitas coisa.</p>
+
+  <h2>Remoção dinâmica (MutationObserver)</h2>
+  <button type="button" id="remove-ta">Remover o primeiro &lt;textarea&gt; da página</button>
+
   <h2>Campos que devem ser ignorados</h2>
   <input type="password" value="senhasecreta" aria-label="senha" />
   <input type="text" spellcheck="false" value="spellcheck desligado: errro ignorado" aria-label="spellcheck desligado" />
@@ -48,6 +68,7 @@ Ontem eu fui no mercado e comprei pão, leite e ovo.</textarea>
   <div id="shadow-host"></div>
   <script>
     const root = document.getElementById('shadow-host').attachShadow({ mode: 'open' });
+    document.getElementById('remove-ta').addEventListener('click', () => document.getElementById('ta')?.remove());
     root.innerHTML = '<textarea style="width:100%;box-sizing:border-box;min-height:80px;font:15px system-ui;padding:10px">Texto dentro de um shadow root com um erro: voce.</textarea>';
   </script>
 </body>

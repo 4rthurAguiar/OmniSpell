@@ -17,21 +17,65 @@ export const CATEGORY_COLORS: Record<Category, string> = { spelling: '#e11d48', 
 const within = (r: DOMRect, x: number, y: number, pad = 2) =>
   x >= r.left && x <= r.right && y >= r.top - pad && y <= r.bottom + pad;
 
+const parentOrHost = (el: Element): Element | null => el.parentElement ?? ((el.parentNode as ShadowRoot | null)?.host ?? null);
+
+/**
+ * Part of the element actually visible: its rect clipped by the viewport and by every scrolling/clipping
+ * ancestor (crossing shadow roots). Null when fully scrolled out of view.
+ */
+export function visibleRect(el: Element): DOMRect | null {
+  const r = el.getBoundingClientRect();
+  let left = Math.max(r.left, 0);
+  let top = Math.max(r.top, 0);
+  let right = Math.min(r.right, innerWidth);
+  let bottom = Math.min(r.bottom, innerHeight);
+  const doc = el.ownerDocument;
+  for (let p = parentOrHost(el); p && p !== doc.body && p !== doc.documentElement; p = parentOrHost(p)) {
+    const s = getComputedStyle(p);
+    if (!/(auto|scroll|hidden|clip)/.test(s.overflowX + s.overflowY)) continue;
+    const pr = p.getBoundingClientRect();
+    left = Math.max(left, pr.left);
+    top = Math.max(top, pr.top);
+    right = Math.min(right, pr.right);
+    bottom = Math.min(bottom, pr.bottom);
+  }
+  return right > left && bottom > top ? new DOMRect(left, top, right - left, bottom - top) : null;
+}
+
 // ---------- contenteditable: CSS Custom Highlight API (no DOM mutation inside the editor) ----------
 
 const HIGHLIGHT_CSS = CATEGORIES.map(
   (c) => `::highlight(mc-${c}){text-decoration:underline wavy ${CATEGORY_COLORS[c]};text-decoration-skip-ink:none;text-underline-offset:3px}`,
 ).join('\n');
 
-const styledRoots = new WeakSet<Document | ShadowRoot>();
+const injectedStyles = new Map<Document | ShadowRoot, HTMLStyleElement>();
 
 /** ::highlight() rules do not cross shadow boundaries, so they go into the editor's own root. */
 function ensureHighlightStyle(root: Document | ShadowRoot): void {
-  if (styledRoots.has(root)) return;
-  styledRoots.add(root);
+  if (injectedStyles.get(root)?.isConnected) return;
   const style = document.createElement('style');
   style.textContent = HIGHLIGHT_CSS;
   (root instanceof Document ? (root.head ?? root.documentElement) : root).append(style);
+  injectedStyles.set(root, style);
+}
+
+/** Removes everything the highlighters added to the page (used on teardown). */
+export function removeHighlightStyles(): void {
+  for (const style of injectedStyles.values()) style.remove();
+  injectedStyles.clear();
+  for (const c of CATEGORIES) CSS.highlights.delete(`mc-${c}`);
+}
+
+/** Caret position under a point; looks inside the editor's shadow root when it has one. */
+function caretAt(el: HTMLElement, x: number, y: number): { node: Node; offset: number } | null {
+  const doc = el.ownerDocument;
+  const root = el.getRootNode();
+  if (typeof doc.caretPositionFromPoint === 'function') {
+    const pos = doc.caretPositionFromPoint(x, y, root instanceof ShadowRoot ? { shadowRoots: [root] } : undefined);
+    return pos && { node: pos.offsetNode, offset: pos.offset };
+  }
+  const range = doc.caretRangeFromPoint?.(x, y);
+  return range && { node: range.startContainer, offset: range.startOffset };
 }
 
 interface Entry {
@@ -72,8 +116,18 @@ class RangeHighlighter implements Highlighter {
 
   sync(): void {} // highlights follow layout natively
 
+  /** CSS highlights get no mouse events: map the point to a text offset via the caret, then confirm with rects. */
   hitTest(x: number, y: number): Match | null {
-    return this.entries.find((e) => [...e.range.getClientRects()].some((r) => within(r, x, y)))?.match ?? null;
+    const caret = caretAt(this.adapter.el, x, y);
+    const offset = caret && this.adapter.offsetAt(caret.node, caret.offset);
+    if (offset === null) return null;
+    const hit = this.entries.find(
+      (e) =>
+        e.match.offset <= offset &&
+        offset <= e.match.offset + e.match.length &&
+        [...e.range.getClientRects()].some((r) => within(r, x, y)),
+    );
+    return hit?.match ?? null;
   }
 
   rectOf(match: Match): DOMRect | null {
@@ -137,7 +191,12 @@ class MirrorHighlighter implements Highlighter {
     for (const p of COPIED_STYLES) s[p] = cs[p];
     const rect = el.getBoundingClientRect();
     Object.assign(s, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
-    s.display = rect.width && rect.height ? 'block' : 'none';
+    // Hide what scrolling ancestors clip away, so underlines never float outside the field's container.
+    const visible = rect.width && rect.height ? visibleRect(el) : null;
+    s.display = visible ? 'block' : 'none';
+    if (visible) {
+      s.clipPath = `inset(${visible.top - rect.top}px ${rect.right - visible.right}px ${rect.bottom - visible.bottom}px ${visible.left - rect.left}px)`;
+    }
     // Reserve the field's vertical scrollbar width so lines wrap at the same place.
     const scrollbar = el.offsetWidth - el.clientWidth - parseFloat(cs.borderLeftWidth) - parseFloat(cs.borderRightWidth);
     s.paddingRight = `${parseFloat(cs.paddingRight) + Math.max(0, scrollbar)}px`;

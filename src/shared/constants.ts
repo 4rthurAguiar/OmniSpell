@@ -28,3 +28,8 @@ export const CATEGORY_LABELS: Record<Category, string> = {
   grammar: 'Gramática',
   style: 'Estilo',
 };
+
+/** Message sent to a tab's content script to show the selection check in an in-page modal. */
+export const CHECK_SELECTION_MSG = 'omnispell:check-selection';
+/** chrome.storage.session key holding the text the side panel should check. */
+export const SELECTION_KEY = 'selectionCheck';

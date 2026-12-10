@@ -90,7 +90,7 @@ function Options() {
     <main>
       <header className="brand">
         <img src="../icons/icon48.png" alt="" />
-        <h1>Spellcheck — Configurações</h1>
+        <h1>OmniSpell — Configurações</h1>
       </header>
       <ListEditor settings={settings} field="disabledDomains" title="Sites desabilitados" hint="A correção não roda nesses domínios (ex.: bancos)." placeholder="exemplo.com.br" />
       <ListEditor settings={settings} field="dictionary" title="Dicionário pessoal" hint="Palavras que nunca são marcadas como erro de ortografia." placeholder="Nova palavra" />

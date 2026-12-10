@@ -1,10 +1,12 @@
-import { isTextField, type TextField } from '../shared/dom';
+import { isTextField, type TextField } from '../shared/dom.ts';
+import { buildTextMap, locate, offsetOf, type TextMap } from './text-map.ts';
 
 /** Reads text from an editor and applies replacements in a way frameworks (React etc.) notice. */
 export interface EditorAdapter {
   readonly el: HTMLElement;
   getText(): string;
-  replace(offset: number, length: number, text: string): void;
+  /** Resolves true when the editor's text shows the replacement afterwards. */
+  replace(offset: number, length: number, text: string): Promise<boolean>;
 }
 
 export class TextFieldAdapter implements EditorAdapter {
@@ -18,66 +20,54 @@ export class TextFieldAdapter implements EditorAdapter {
     return this.el.value;
   }
 
-  replace(offset: number, length: number, text: string): void {
+  async replace(offset: number, length: number, text: string): Promise<boolean> {
     const el = this.el;
     const value = el.value;
-    if (offset + length > value.length) return;
+    if (offset + length > value.length) return false;
     const delta = text.length - length;
     const end = offset + length;
     const keep = (p: number | null) => (p === null ? null : p >= end ? p + delta : p > offset ? offset + text.length : p);
     const [selStart, selEnd] = [keep(el.selectionStart), keep(el.selectionEnd)];
+    const next = value.slice(0, offset) + text + value.slice(end);
 
     // React tracks `value` on the instance; calling the native prototype setter makes it see the change.
-    const proto = el instanceof HTMLTextAreaElement ? HTMLTextAreaElement.prototype : HTMLInputElement.prototype;
+    const win = el.ownerDocument.defaultView!;
+    const proto = el instanceof win.HTMLTextAreaElement ? win.HTMLTextAreaElement.prototype : win.HTMLInputElement.prototype;
     const setValue = Object.getOwnPropertyDescriptor(proto, 'value')!.set!;
     el.focus();
-    setValue.call(el, value.slice(0, offset) + text + value.slice(end));
+    setValue.call(el, next);
     if (selStart !== null && selEnd !== null) el.setSelectionRange(selStart, selEnd);
-    el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: text }));
+    el.dispatchEvent(new win.InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: text }));
+    return el.value === next;
   }
 }
 
-const BLOCK_TAGS = /^(ADDRESS|ARTICLE|ASIDE|BLOCKQUOTE|DD|DIV|DL|DT|FIGCAPTION|FIGURE|FOOTER|H[1-6]|HEADER|HR|LI|MAIN|NAV|OL|P|PRE|SECTION|TABLE|TD|TH|TR|UL)$/;
+/** Waits until controlled editors (React, Lexical, Slate...) had a chance to re-render. */
+function nextFrame(win: Window): Promise<void> {
+  return new Promise((resolve) => (win.requestAnimationFrame ? win.requestAnimationFrame(() => resolve()) : setTimeout(resolve, 16)));
+}
+
+// Editors may turn spaces into &nbsp; when inserting text.
+const sameText = (a: string, b: string) => a.replace(/ /g, ' ') === b.replace(/ /g, ' ');
 
 export class ContentEditableAdapter implements EditorAdapter {
   readonly el: HTMLElement;
-  private nodes: { node: Text; start: number }[] = [];
+  private map: TextMap = { text: '', slices: [] };
 
   constructor(el: HTMLElement) {
     this.el = el;
   }
 
-  /** Concatenated text of the editor; block elements and <br> become "\n" so sentences do not merge. */
+  /** Extracted text (block-aware, hidden content skipped); also refreshes the offset map. */
   getText(): string {
-    const nodes: { node: Text; start: number }[] = [];
-    let text = '';
-    const walker = this.el.ownerDocument.createTreeWalker(this.el, NodeFilter.SHOW_TEXT | NodeFilter.SHOW_ELEMENT);
-    for (let n = walker.nextNode(); n; n = walker.nextNode()) {
-      if (n instanceof Text) {
-        nodes.push({ node: n, start: text.length });
-        text += n.data;
-      } else if (n.nodeName === 'BR') {
-        text += '\n';
-      } else if (BLOCK_TAGS.test(n.nodeName) && text && !text.endsWith('\n')) {
-        text += '\n';
-      }
-    }
-    this.nodes = nodes;
-    return text;
+    this.map = buildTextMap(this.el);
+    return this.map.text;
   }
 
-  /** Maps a text offset to a (Text node, local offset) position using the map built by getText(). */
-  private locate(offset: number, isEnd: boolean): [Text, number] | null {
-    for (const { node, start } of this.nodes) {
-      const end = start + node.data.length;
-      if (offset >= start && (isEnd ? offset <= end : offset < end)) return [node, offset - start];
-    }
-    return null;
-  }
-
+  /** Range for a text span, using the map from the last getText(). */
   rangeFor(offset: number, length: number): Range | null {
-    const from = this.locate(offset, false);
-    const to = this.locate(offset + length, true);
+    const from = locate(this.map, offset, false);
+    const to = locate(this.map, offset + length, true);
     if (!from || !to || !from[0].isConnected || !to[0].isConnected) return null;
     const range = this.el.ownerDocument.createRange();
     range.setStart(...from);
@@ -85,21 +75,68 @@ export class ContentEditableAdapter implements EditorAdapter {
     return range;
   }
 
-  replace(offset: number, length: number, text: string): void {
-    this.getText(); // refresh the offset map
+  /** Text offset of a caret position (e.g. from caretPositionFromPoint), or null outside mapped text. */
+  offsetAt(node: Node, local: number): number | null {
+    return offsetOf(this.map, node, local);
+  }
+
+  private select(offset: number, length: number): Range | null {
+    this.getText();
     const range = this.rangeFor(offset, length);
-    if (!range) return;
-    const doc = this.el.ownerDocument;
-    this.el.focus();
-    const selection = doc.getSelection();
+    if (!range) return null;
+    this.el.focus({ preventScroll: true });
+    const selection = this.el.ownerDocument.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
-    // execCommand keeps the native undo stack (Ctrl+Z) and is understood by most rich editors.
-    if (!doc.execCommand('insertText', false, text)) {
-      range.deleteContents();
-      range.insertNode(doc.createTextNode(text));
-      this.el.dispatchEvent(new InputEvent('input', { bubbles: true, inputType: 'insertReplacementText', data: text }));
+    return range;
+  }
+
+  async replace(offset: number, length: number, text: string): Promise<boolean> {
+    const doc = this.el.ownerDocument;
+    const win = doc.defaultView!;
+    const before = this.getText();
+    const unchanged = () => this.getText() === before;
+
+    // 1) Native editing command: keeps the undo stack (Ctrl+Z) and most editors observe it.
+    if (this.select(offset, length)) {
+      try {
+        doc.execCommand('insertText', false, text);
+      } catch {
+        // not available (e.g. non-browser DOM)
+      }
     }
+    // Some controlled editors revert DOM changes they did not make on their next render.
+    if (!unchanged()) await nextFrame(win);
+
+    // 2) Fallback when the content did not change: tell the editor through beforeinput (Lexical, Slate, ...).
+    if (unchanged()) {
+      const range = this.select(offset, length);
+      if (!range) return false;
+      this.dispatchReplacement(range, text);
+      await nextFrame(win);
+    }
+
+    // 3) Post-application check.
+    const after = this.getText();
+    return after !== before && sameText(after.slice(offset, offset + text.length), text);
+  }
+
+  private dispatchReplacement(range: Range, text: string): void {
+    const win = this.el.ownerDocument.defaultView!;
+    const init: InputEventInit = { inputType: 'insertReplacementText', data: text, bubbles: true, cancelable: true, composed: true };
+    // Slate/Lexical read insertReplacementText from dataTransfer and the target from getTargetRanges().
+    if (typeof win.DataTransfer === 'function') {
+      const dataTransfer = new win.DataTransfer();
+      dataTransfer.setData('text/plain', text);
+      init.dataTransfer = dataTransfer;
+    }
+    if (typeof win.StaticRange === 'function') init.targetRanges = [new win.StaticRange(range)];
+    if (!this.el.dispatchEvent(new win.InputEvent('beforeinput', init))) return; // the editor applied it itself
+
+    // Nobody handled it: edit the DOM directly and announce it with the matching input event.
+    range.deleteContents();
+    if (text) range.insertNode(this.el.ownerDocument.createTextNode(text));
+    this.el.dispatchEvent(new win.InputEvent('input', { inputType: 'insertReplacementText', data: text, bubbles: true, composed: true }));
   }
 }
 

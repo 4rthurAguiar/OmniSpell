@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { LRU } from '../src/background/lru.ts';
-import { applyUserFilters, chunk, fixAllOrder, rebase, segmentSentences } from '../src/shared/text.ts';
+import { applyReplacements, applyUserFilters, chunk, fixAllOrder, rebase, segmentSentences } from '../src/shared/text.ts';
 
 const m = (offset: number, length: number) => ({ offset, length });
 
@@ -53,4 +53,17 @@ test('applyUserFilters honours ignored rules and the dictionary', () => {
   ];
   assert.equal(applyUserFilters(matches, 'Orcas foo', { dictionary: ['orcas'], ignoredRules: [] }).length, 1);
   assert.equal(applyUserFilters(matches, 'Orcas foo', { dictionary: [], ignoredRules: ['AGREEMENT'] }).length, 1);
+});
+
+test('applyReplacements applies every fix from the end and rebase keeps the rest aligned', () => {
+  const text = 'Their is a error in this sentense.';
+  const edits = [
+    { offset: 0, length: 5, replacement: 'There' },
+    { offset: 9, length: 1, replacement: 'an' },
+    { offset: 25, length: 8, replacement: 'sentence' },
+  ];
+  assert.equal(applyReplacements(text, edits), 'There is an error in this sentence.');
+  // After applying only the middle fix, the last match shifts by +1 and the applied one disappears.
+  const next = applyReplacements(text, [edits[1]]);
+  assert.deepEqual(rebase(edits, text, next).map((e) => e.offset), [0, 26]);
 });

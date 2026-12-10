@@ -17,6 +17,8 @@ export interface UIState {
   text: string;
   summaryOpen: boolean;
   card: CardState | null;
+  /** Text of a "Verificar texto selecionado" request shown in the modal (side panel fallback). */
+  selection: string | null;
 }
 
 export interface UIActions {
@@ -28,6 +30,7 @@ export interface UIActions {
   closeCard(): void;
   cardHover(inside: boolean): void;
   toggleSummary(): void;
+  closeSelection(): void;
 }
 
 export interface Store<T> {

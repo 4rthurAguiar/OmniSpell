@@ -1,0 +1,28 @@
+/* Selection check view, shared by the side panel and the in-page modal (CSS vars come from page.css when present). */
+.cv { display: flex; flex-direction: column; gap: 12px; color: var(--fg, #1f2937); font: 13px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+.cv-status { color: var(--muted, #6b7280); font-size: 12px; margin: 0; }
+.cv-status.error { color: #b91c1c; }
+.cv-text {
+  margin: 0; padding: 10px 12px; max-height: 220px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit;
+  border: 1px solid var(--line, #e5e7eb); border-radius: 8px; background: var(--field, #f9fafb);
+}
+.cv-mark { text-decoration-line: underline; text-decoration-style: wavy; text-decoration-skip-ink: none; text-underline-offset: 3px; }
+.cv-mark.spelling { text-decoration-color: #e11d48; }
+.cv-mark.grammar { text-decoration-color: #2563eb; }
+.cv-mark.style { text-decoration-color: #d97706; }
+.cv-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+.cv-item { padding: 8px 10px; border: 1px solid var(--line, #e5e7eb); border-radius: 8px; }
+.cv-tag { font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .04em; }
+.cv-tag.spelling { color: #e11d48; }
+.cv-tag.grammar { color: #2563eb; }
+.cv-tag.style { color: #d97706; }
+.cv-word { margin-left: 6px; text-decoration: line-through; color: var(--muted, #6b7280); }
+.cv-msg { margin: 4px 0 6px; }
+.cv-sugs { display: flex; flex-wrap: wrap; gap: 6px; }
+.cv button { font: inherit; cursor: pointer; border-radius: 6px; padding: 4px 10px; }
+.cv-sug { border: none; background: #2563eb; color: #fff; font-weight: 600; }
+.cv-sug:hover { background: #1d4ed8; }
+.cv-actions { display: flex; gap: 8px; }
+.cv-actions button { flex: 1; padding: 7px 10px; border: 1px solid var(--line, #e5e7eb); background: var(--field, #f9fafb); color: inherit; }
+.cv-actions .cv-primary { border-color: #2563eb; background: #2563eb; color: #fff; font-weight: 600; }
+.cv-actions button:disabled { opacity: .5; cursor: default; }

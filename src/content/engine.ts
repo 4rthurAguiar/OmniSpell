@@ -1,23 +1,29 @@
-// Content engine, imported on demand by loader.ts the first time a checkable editor gets focus.
+// Content engine, imported on demand by loader.ts when a checkable editor gets focus (or a selection check arrives).
 import { DEFAULT_SETTINGS, HOVER_DELAY_MS } from '../shared/constants';
 import { deepActiveElement, findEditor } from '../shared/dom';
 import { getSettings, isHostDisabled, onSettingsChanged, toggleInList } from '../shared/storage';
 import { applyUserFilters, fixAllOrder, rebase } from '../shared/text';
 import type { CheckRequest, CheckResponse, Match, Settings } from '../shared/types';
 import { createAdapter, type EditorAdapter } from './editor-adapter';
-import { createHighlighter, type Highlighter } from './highlighter';
+import { createHighlighter, removeHighlightStyles, visibleRect, type Highlighter } from './highlighter';
 import { mountUI, type UI } from './ui/mount';
 import type { Status, UIActions } from './ui/store';
 
 const HIDE_DELAY_MS = 300;
+const CLEANUP_DELAY_MS = 200;
 
 let settings: Settings = DEFAULT_SETTINGS;
 let ui: UI;
+let started: Promise<void> | null = null;
+/** Aborting it removes every global listener added by the engine. */
+let lifetime = new AbortController();
+let pageObserver: MutationObserver | null = null;
 const sessions = new Map<HTMLElement, Session>();
 let active: Session | null = null;
 let cardSession: Session | null = null;
 let hoverTimer = 0;
 let hideTimer = 0;
+let cleanupTimer = 0;
 
 /** This frame's host and its ancestors' hosts: disabling the tab's site also covers its iframes. */
 function pageHosts(): string[] {
@@ -32,6 +38,7 @@ function pageHosts(): string[] {
 }
 
 const isEnabledHere = () => settings.enabled && !isHostDisabled(settings, pageHosts());
+const extensionAlive = () => !!chrome.runtime?.id;
 
 /** State of one monitored editor: unique editorId, edit revision, last known text and matches. */
 class Session {
@@ -45,6 +52,11 @@ class Session {
   status: Status = 'idle';
   error = '';
   private timer = 0;
+  private pointerFrame = 0;
+  private lastPointer: MouseEvent | null = null;
+  private readonly resize = new ResizeObserver(() => reposition());
+  /** contenteditable content changed by the page itself (no input event): drafts loaded, collaborators... */
+  private readonly mutations = new MutationObserver(() => this.onInput());
 
   constructor(el: HTMLElement) {
     this.el = el;
@@ -52,14 +64,20 @@ class Session {
     this.highlighter = createHighlighter(this.adapter, ui.layer);
     this.text = this.adapter.getText();
     el.addEventListener('input', this.onInput);
-    el.addEventListener('mousemove', this.onPointer);
-    el.addEventListener('click', this.onPointer);
+    el.addEventListener('mousemove', this.onMouseMove);
+    el.addEventListener('mouseleave', this.onMouseLeave);
+    el.addEventListener('click', this.onClick);
     el.addEventListener('blur', onBlur);
+    this.resize.observe(el);
+    if (!(el instanceof HTMLTextAreaElement || el instanceof HTMLInputElement)) {
+      this.mutations.observe(el, { characterData: true, childList: true, subtree: true });
+    }
     this.schedule(0);
   }
 
   private onInput = () => {
     const next = this.adapter.getText();
+    if (next === this.text) return;
     // Keep untouched underlines in place while the user types; the debounced check refreshes the rest.
     this.matches = rebase(this.matches, this.text, next);
     this.text = next;
@@ -69,18 +87,35 @@ class Session {
     this.schedule(settings.debounceMs);
   };
 
-  private onPointer = (e: MouseEvent) => {
-    const match = this.highlighter.hitTest(e.clientX, e.clientY);
+  // mousemove is throttled to one hit-test per animation frame.
+  private onMouseMove = (e: MouseEvent) => {
+    this.lastPointer = e;
+    if (this.pointerFrame) return;
+    this.pointerFrame = requestAnimationFrame(() => {
+      this.pointerFrame = 0;
+      if (this.lastPointer) this.pointerAt(this.lastPointer.clientX, this.lastPointer.clientY, false);
+    });
+  };
+
+  private onClick = (e: MouseEvent) => this.pointerAt(e.clientX, e.clientY, true);
+
+  private onMouseLeave = () => {
+    clearTimeout(hoverTimer);
+    if (cardSession === this) scheduleHide();
+  };
+
+  private pointerAt(x: number, y: number, immediate: boolean): void {
+    const match = this.highlighter.hitTest(x, y);
     const shown = ui.store.get().card?.match;
     clearTimeout(hoverTimer);
     if (match && match.id === shown?.id) return clearTimeout(hideTimer);
     if (match) {
-      if (e.type === 'click') openCard(this, match);
+      if (immediate) openCard(this, match);
       else hoverTimer = window.setTimeout(() => openCard(this, match), HOVER_DELAY_MS);
     } else if (shown) {
       scheduleHide();
     }
-  };
+  }
 
   schedule(delay: number): void {
     clearTimeout(this.timer);
@@ -88,6 +123,7 @@ class Session {
   }
 
   private async check(): Promise<void> {
+    if (!extensionAlive()) return teardown(); // extension reloaded/updated: this script is orphaned
     const revision = this.revision;
     const text = this.adapter.getText();
     if (!text.trim()) return this.setResult('done', []);
@@ -97,7 +133,8 @@ class Session {
     try {
       res = await chrome.runtime.sendMessage<CheckRequest, CheckResponse>({ type: 'check', editorId: this.id, revision, text });
     } catch {
-      res = { ok: false, revision, aborted: false, error: 'A extensão foi atualizada: recarregue a página.' };
+      if (!extensionAlive()) return teardown();
+      res = { ok: false, revision, aborted: false, error: 'Falha ao contatar a extensão.' };
     }
     // Discard responses for an older revision: the user kept typing and a newer check is scheduled.
     if (!res || res.revision < this.revision || !sessions.has(this.el)) return;
@@ -134,26 +171,29 @@ class Session {
 
   destroy(): void {
     clearTimeout(this.timer);
+    cancelAnimationFrame(this.pointerFrame);
+    this.resize.disconnect();
+    this.mutations.disconnect();
     this.el.removeEventListener('input', this.onInput);
-    this.el.removeEventListener('mousemove', this.onPointer);
-    this.el.removeEventListener('click', this.onPointer);
+    this.el.removeEventListener('mousemove', this.onMouseMove);
+    this.el.removeEventListener('mouseleave', this.onMouseLeave);
+    this.el.removeEventListener('click', this.onClick);
     this.el.removeEventListener('blur', onBlur);
     this.highlighter.destroy();
     sessions.delete(this.el);
-    if (active === this) active = null;
+    if (active === this) {
+      active = null;
+      publishActive();
+    }
     if (cardSession === this) closeCard();
   }
 }
 
 function publishActive(): void {
-  if (!active) return ui.store.set({ anchor: null, summaryOpen: false });
-  ui.store.set({
-    anchor: active.el.getBoundingClientRect(),
-    status: active.status,
-    error: active.error,
-    matches: active.matches,
-    text: active.text,
-  });
+  // Anchor = visible part of the editor, so the badge follows scrolling containers and hides when clipped.
+  const anchor = active && visibleRect(active.el);
+  if (!active || !anchor) return ui.store.set({ anchor: null, summaryOpen: false });
+  ui.store.set({ anchor, status: active.status, error: active.error, matches: active.matches, text: active.text });
 }
 
 function activate(el: HTMLElement): void {
@@ -171,8 +211,12 @@ function activate(el: HTMLElement): void {
   publishActive();
 }
 
-function onFocusIn(): void {
+function destroyDisconnected(): void {
   for (const s of sessions.values()) if (!s.el.isConnected) s.destroy();
+}
+
+function onFocusIn(): void {
+  destroyDisconnected();
   const el = findEditor(deepActiveElement());
   if (el) activate(el);
 }
@@ -217,25 +261,37 @@ function reposition(): void {
     for (const s of sessions.values()) s.highlighter.sync();
     if (active) publishActive();
     const card = ui.store.get().card;
-    const rect = card && cardSession?.highlighter.rectOf(card.match);
-    if (card && rect) ui.store.set({ card: { ...card, rect } });
+    if (!card || !cardSession) return;
+    const rect = cardSession.highlighter.rectOf(card.match);
+    const visible = visibleRect(cardSession.el);
+    // Close the card once its underline scrolls out of the editor's visible area.
+    if (!rect || !visible || rect.bottom < visible.top || rect.top > visible.bottom) closeCard();
+    else ui.store.set({ card: { ...card, rect } });
   });
+}
+
+async function applyEdit(session: Session, offset: number, length: number, replacement: string): Promise<void> {
+  const ok = await session.adapter.replace(offset, length, replacement);
+  if (!ok) {
+    console.warn('[OmniSpell] the editor did not accept the correction; rechecking');
+    session.schedule(0);
+  }
 }
 
 const actions: UIActions = {
   apply(match, replacement) {
     const session = cardSession ?? active;
     closeCard();
-    session?.adapter.replace(match.offset, match.length, replacement);
+    if (session) void applyEdit(session, match.offset, match.length, replacement);
   },
-  fixAll() {
+  async fixAll() {
     const session = active;
     if (!session) return;
     ui.store.set({ summaryOpen: false });
     closeCard();
     // Highest offset first so earlier offsets stay valid while applying.
     for (const m of fixAllOrder(session.matches.filter((m) => m.replacements.length))) {
-      session.adapter.replace(m.offset, m.length, m.replacements[0]);
+      await applyEdit(session, m.offset, m.length, m.replacements[0]);
     }
   },
   ignoreRule(match) {
@@ -258,15 +314,16 @@ const actions: UIActions = {
   toggleSummary() {
     ui.store.set({ summaryOpen: !ui.store.get().summaryOpen });
   },
+  closeSelection() {
+    ui.store.set({ selection: null });
+  },
 };
 
 function onSettings(next: Settings): void {
   const recheck = next.language !== settings.language || next.apiUrl !== settings.apiUrl;
   settings = next;
   if (!isEnabledHere()) {
-    for (const s of sessions.values()) s.destroy();
-    closeCard();
-    publishActive();
+    destroyAllSessions();
     return;
   }
   for (const s of sessions.values()) {
@@ -276,31 +333,80 @@ function onSettings(next: Settings): void {
   onFocusIn(); // picks the focused editor back up after re-enabling
 }
 
-export async function start(initial: HTMLElement): Promise<void> {
-  settings = await getSettings();
-  ui = mountUI(actions);
-  onSettingsChanged(onSettings);
-  document.addEventListener('focusin', onFocusIn, true);
-  document.addEventListener(
-    'mousedown',
-    (e) => {
-      if (e.target === ui.host) return; // clicks inside our shadow root are retargeted to the host
-      closeCard();
-      if (ui.store.get().summaryOpen) ui.store.set({ summaryOpen: false });
-    },
-    true,
-  );
-  document.addEventListener(
-    'keydown',
-    (e) => {
-      if (e.key !== 'Escape') return;
-      closeCard();
-      ui.store.set({ summaryOpen: false });
-    },
-    true,
-  );
-  addEventListener('scroll', reposition, { capture: true, passive: true });
-  addEventListener('resize', reposition, { passive: true });
-  if (initial.isConnected) activate(initial);
+function destroyAllSessions(): void {
+  for (const s of [...sessions.values()]) s.destroy();
+  active = null;
+  closeCard();
+  publishActive();
 }
 
+/** Removes everything the engine added (listeners, observers, highlights, overlays, UI). */
+function teardown(): void {
+  if (!started) return;
+  destroyAllSessions();
+  lifetime.abort();
+  lifetime = new AbortController();
+  pageObserver?.disconnect();
+  pageObserver = null;
+  clearTimeout(cleanupTimer);
+  removeHighlightStyles();
+  ui.destroy();
+  started = null;
+}
+
+function init(): Promise<void> {
+  return (started ??= (async () => {
+    settings = await getSettings();
+    ui = mountUI(actions);
+    const signal = lifetime.signal;
+    const unsubscribe = onSettingsChanged(onSettings);
+    signal.addEventListener('abort', unsubscribe);
+
+    document.addEventListener('focusin', onFocusIn, { capture: true, signal });
+    document.addEventListener(
+      'mousedown',
+      (e) => {
+        if (e.target === ui.host) return; // clicks inside our shadow root are retargeted to the host
+        closeCard();
+        if (ui.store.get().summaryOpen) ui.store.set({ summaryOpen: false });
+      },
+      { capture: true, signal },
+    );
+    document.addEventListener(
+      'keydown',
+      (e) => {
+        if (e.key !== 'Escape') return;
+        closeCard();
+        ui.store.set({ summaryOpen: false, selection: null });
+      },
+      { capture: true, signal },
+    );
+    // Capturing scroll on window also receives scrolls of every ancestor container.
+    addEventListener('scroll', reposition, { capture: true, passive: true, signal });
+    addEventListener('resize', reposition, { passive: true, signal });
+    // bfcache: drop overlays/highlights when the page is hidden, pick the focused editor up when restored.
+    addEventListener('pagehide', destroyAllSessions, { signal });
+    addEventListener('pageshow', (e) => e.persisted && onFocusIn(), { signal });
+
+    // Editors removed by the page (SPA navigation, closed dialogs...) are cleaned up shortly after.
+    pageObserver = new MutationObserver((records) => {
+      if (!sessions.size || !records.some((r) => r.removedNodes.length)) return;
+      clearTimeout(cleanupTimer);
+      cleanupTimer = window.setTimeout(destroyDisconnected, CLEANUP_DELAY_MS);
+    });
+    pageObserver.observe(document.documentElement, { childList: true, subtree: true });
+  })());
+}
+
+/** Entry point used by loader.ts when an editor gets focus. Safe to call more than once. */
+export async function start(editor: HTMLElement): Promise<void> {
+  await init();
+  if (editor.isConnected) activate(editor);
+}
+
+/** Shows the in-page selection check modal (used when chrome.sidePanel is unavailable). */
+export async function checkSelection(text: string): Promise<void> {
+  await init();
+  ui.ensureAttached();
+  ui.store.set({ selection: text });
+}

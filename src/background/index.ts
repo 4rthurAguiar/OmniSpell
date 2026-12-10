@@ -1,4 +1,4 @@
-import { DEFAULT_API_URL } from '../shared/constants';
+import { CHECK_SELECTION_MSG, DEFAULT_API_URL, SELECTION_KEY } from '../shared/constants';
 import { getSettings, toggleInList } from '../shared/storage';
 import type { CheckRequest, CheckResponse } from '../shared/types';
 import { LanguageToolProvider } from '../providers/languagetool';
@@ -30,13 +30,30 @@ chrome.runtime.onMessage.addListener((msg: CheckRequest, _sender, sendResponse) 
   return true; // async response
 });
 
+const MENU_CHECK_SELECTION = 'check-selection';
 const MENU_TOGGLE_SITE = 'toggle-site';
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.create({ id: MENU_TOGGLE_SITE, title: 'Ativar/desativar a correção neste site', contexts: ['action', 'editable'] });
+  // removeAll first: onInstalled also runs on updates, when the items already exist.
+  chrome.contextMenus.removeAll(() => {
+    chrome.contextMenus.create({ id: MENU_CHECK_SELECTION, title: 'Verificar texto selecionado', contexts: ['selection'] });
+    chrome.contextMenus.create({ id: MENU_TOGGLE_SITE, title: 'Ativar/desativar o OmniSpell neste site', contexts: ['action', 'editable'] });
+  });
 });
 
+function checkSelection(info: chrome.contextMenus.OnClickData, tab?: chrome.tabs.Tab): void {
+  const text = info.selectionText?.trim();
+  if (!text || tab?.id === undefined) return;
+  const showModal = () =>
+    chrome.tabs.sendMessage(tab.id!, { type: CHECK_SELECTION_MSG, text }, { frameId: info.frameId ?? 0 }).catch(() => {});
+  if (!chrome.sidePanel?.open) return void showModal();
+  // sidePanel.open needs the user gesture: call it right away, without awaiting anything before it.
+  void chrome.storage.session.set({ [SELECTION_KEY]: { text, at: Date.now() } });
+  chrome.sidePanel.open({ windowId: tab.windowId }).catch(showModal);
+}
+
 chrome.contextMenus.onClicked.addListener(async (info, tab) => {
+  if (info.menuItemId === MENU_CHECK_SELECTION) return checkSelection(info, tab);
   const url = tab?.url ?? info.pageUrl;
   if (info.menuItemId !== MENU_TOGGLE_SITE || !url) return;
   const host = new URL(url).hostname;

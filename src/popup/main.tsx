@@ -30,7 +30,7 @@ function Popup() {
     <main>
       <header className="brand">
         <img src="../icons/icon48.png" alt="" />
-        <h1>Spellcheck</h1>
+        <h1>OmniSpell</h1>
       </header>
 
       <div className="row">

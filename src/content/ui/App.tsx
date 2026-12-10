@@ -1,4 +1,5 @@
 import { useSyncExternalStore, type ReactNode } from 'react';
+import { CheckView } from '../../shared/CheckView';
 import { CATEGORY_LABELS } from '../../shared/constants';
 import type { Match } from '../../shared/types';
 import type { CardState, Store, UIActions, UIState } from './store';
@@ -16,6 +17,7 @@ export function App({ store, actions }: Props) {
       {state.anchor && state.status !== 'idle' && <Badge state={state} anchor={state.anchor} actions={actions} />}
       {state.anchor && state.summaryOpen && <Summary state={state} anchor={state.anchor} actions={actions} />}
       {state.card && <Card card={state.card} actions={actions} />}
+      {state.selection !== null && <SelectionModal text={state.selection} actions={actions} />}
     </div>
   );
 }
@@ -80,6 +82,21 @@ function Summary({ state, anchor, actions }: { state: UIState; anchor: DOMRect; 
       <button className="primary" disabled={!fixable} onClick={actions.fixAll}>
         Corrigir tudo{fixable ? ` (${fixable})` : ''}
       </button>
+    </div>
+  );
+}
+
+/** In-page fallback for the side panel: checks the selected text in a modal. */
+function SelectionModal({ text, actions }: { text: string; actions: UIActions }) {
+  return (
+    <div className="backdrop" onClick={(e) => e.target === e.currentTarget && actions.closeSelection()}>
+      <div className="panel modal" role="dialog" aria-modal="true" aria-label="OmniSpell — texto selecionado">
+        <div className="panel-head">
+          <strong>OmniSpell — texto selecionado</strong>
+          <button className="icon" onClick={actions.closeSelection} aria-label="Fechar">×</button>
+        </div>
+        <CheckView text={text} />
+      </div>
     </div>
   );
 }

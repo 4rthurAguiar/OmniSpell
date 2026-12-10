@@ -9,6 +9,7 @@ const refs = [
   manifest.background?.service_worker,
   manifest.action?.default_popup,
   manifest.options_page,
+  manifest.side_panel?.default_path,
   ...Object.values(manifest.action?.default_icon ?? {}),
   ...Object.values(manifest.icons ?? {}),
   ...(manifest.content_scripts ?? []).flatMap((c) => [...(c.js ?? []), ...(c.css ?? [])]),

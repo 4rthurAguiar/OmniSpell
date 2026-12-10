@@ -32,6 +32,7 @@ export default defineConfig({
       input: {
         popup: resolve(src, 'popup/index.html'),
         options: resolve(src, 'options/index.html'),
+        sidepanel: resolve(src, 'sidepanel/index.html'),
         background: resolve(src, 'background/index.ts'),
         'content-engine': resolve(src, 'content/engine.ts'),
       },
