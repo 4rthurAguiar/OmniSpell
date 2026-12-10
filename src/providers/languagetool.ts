@@ -1,4 +1,4 @@
-import type { Category, Language, Match } from '../shared/types';
+import type { Category, Match } from '../shared/types';
 import type { GrammarProvider } from './types';
 
 interface LTMatch {
@@ -26,7 +26,7 @@ export class LanguageToolProvider implements GrammarProvider {
     this.url = url;
   }
 
-  async check(text: string, language: Language, signal: AbortSignal): Promise<Match[]> {
+  async check(text: string, language: string, signal: AbortSignal): Promise<Match[]> {
     const body = new URLSearchParams({ text, language });
     // With auto-detection LanguageTool needs a variant to enable spell checking for these languages.
     if (language === 'auto') body.set('preferredVariants', 'pt-BR,en-US');

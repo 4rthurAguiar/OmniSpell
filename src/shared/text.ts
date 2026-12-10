@@ -47,14 +47,14 @@ export function fixAllOrder<T extends { offset: number; length: number }>(items:
   });
 }
 
-/** Drops matches of ignored rules and spelling matches of words in the personal dictionary. */
+/** Drops matches of ignored rules and any match whose text is a word of the personal dictionary. */
 export function applyUserFilters(matches: Match[], text: string, settings: Pick<Settings, 'dictionary' | 'ignoredRules'>): Match[] {
   const rules = new Set(settings.ignoredRules);
   const words = new Set(settings.dictionary.map((w) => w.toLowerCase()));
   return matches.filter(
     (m) =>
       !rules.has(m.ruleId) &&
-      !(m.category === 'spelling' && words.has(text.slice(m.offset, m.offset + m.length).toLowerCase())),
+      !words.has(text.slice(m.offset, m.offset + m.length).toLowerCase()),
   );
 }
 

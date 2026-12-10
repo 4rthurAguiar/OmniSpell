@@ -55,6 +55,21 @@ Ontem eu fui no mercado e comprei pão, leite e ovo.</textarea>
   <h2>Remoção dinâmica (MutationObserver)</h2>
   <button type="button" id="remove-ta">Remover o primeiro &lt;textarea&gt; da página</button>
 
+  <h2>Pré-filtro (Fase 4): só os erros reais devem ficar sublinhados</h2>
+  <p><small>URLs, e-mails, <code>código inline</code>, blocos <code>```</code>, @menções, #hashtags, caminhos e identificadores contêm “erros” de propósito e não devem ser marcados; as frases com erros de verdade (excessão, concerteza, os menino, Their is a error, recieve) devem.</small></p>
+  <textarea id="prefilter-ta" rows="9">Oi @joao_silvaa, acesse https://exemplo.com.br/concerteza-errro e mande o relatorio para ana.souzaa@empresaa.com.br.
+Isso é uma excessão, concerteza os menino vão gostar.
+Rode `npm run biuld --forse` antes de abrir C:\Usuarios\ana\documentoss ou /usr/local/binn.
+```js
+const resultadoo = calcularTotall(itenss); // teh comentario errado
+```
+Their is a error in this sentence, please recieve the file at www.exampel.org #reviw getUserNamme MAX_RETRYS.
+https://github.com/4rthurAguiar/OmniSpell
+```
+apenas código aqui, sem prosa: fucntion() {}
+```</textarea>
+  <div class="editor" id="prefilter-ce" contenteditable="true"><p>Fala com o @mariaa_dev sobre o #lancamentoo: a pagina www.siteerrado.com.br tem uma excessão no `carregarDadoss()`.</p><p>I has a question for suport@empresaa.com about the `fetchUserr` bug.</p></div>
+
   <h2>Campos que devem ser ignorados</h2>
   <input type="password" value="senhasecreta" aria-label="senha" />
   <input type="text" spellcheck="false" value="spellcheck desligado: errro ignorado" aria-label="spellcheck desligado" />

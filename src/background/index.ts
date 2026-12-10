@@ -25,7 +25,7 @@ async function handleCheck(req: CheckRequest): Promise<CheckResponse> {
   try {
     const settings = await getSettings();
     const provider = new LanguageToolProvider(settings.apiUrl.trim() || DEFAULT_API_URL);
-    const matches = await checkText(provider, req.text, settings.language, controller.signal);
+    const matches = await checkText(provider, req.text, { language: settings.language, localDetection: settings.localLanguageDetection }, controller.signal);
     return { ok: true, revision: req.revision, matches: applyUserFilters(matches, req.text, settings) };
   } catch (e) {
     return { ok: false, revision: req.revision, aborted: controller.signal.aborted, error: errorText(e) };

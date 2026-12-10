@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: Settings = {
   ignoredRules: [],
   apiUrl: '',
   debounceMs: 600,
+  localLanguageDetection: true,
 };
 
 export const LANGUAGES: { value: Language; label: string }[] = [

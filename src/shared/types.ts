@@ -22,6 +22,8 @@ export interface Settings {
   /** Empty = default public LanguageTool endpoint. */
   apiUrl: string;
   debounceMs: number;
+  /** Detect the language on-device (service worker) when language is "auto". */
+  localLanguageDetection: boolean;
 }
 
 export interface CheckRequest {

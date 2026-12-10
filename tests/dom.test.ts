@@ -111,3 +111,17 @@ test('textarea replace uses the native setter, keeps the caret and fires input',
   assert.equal(fired, 'insertReplacementText');
   assert.equal(reactSaw, ''); // the prototype setter bypassed the instance property
 });
+
+test('regression: Fix All applied in reverse order through the contenteditable adapter', async () => {
+  const { fixAllOrder } = await import('../src/shared/text.ts');
+  const doc = dom(`<div id="ed" contenteditable="true"><p>Their is a error.</p><ul><li>She go home.</li></ul></div>`);
+  const adapter = new ContentEditableAdapter(editor(doc));
+  const text = adapter.getText();
+  const fixes = [
+    { offset: text.indexOf('Their'), length: 5, replacement: 'There' },
+    { offset: text.indexOf('a error'), length: 1, replacement: 'an' },
+    { offset: text.indexOf('go'), length: 2, replacement: 'goes' },
+  ];
+  for (const f of fixAllOrder(fixes)) assert.equal(await adapter.replace(f.offset, f.length, f.replacement), true);
+  assert.equal(adapter.getText(), 'There is an error.\nShe goes home.');
+});

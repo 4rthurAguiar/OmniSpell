@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { DEFAULT_API_URL } from '../shared/constants';
 import { saveSettings, toggleInList } from '../shared/storage';
 import type { Settings } from '../shared/types';
+import { Switch } from '../shared/Switch';
 import { useSettings } from '../shared/useSettings';
 import '../shared/page.css';
 import './options.css';
@@ -84,6 +85,23 @@ function ApiUrlEditor({ settings }: { settings: Settings }) {
   );
 }
 
+function LanguageDetection({ settings }: { settings: Settings }) {
+  return (
+    <section>
+      <div className="toggle-row">
+        <div>
+          <h2>Detecção de idioma local</h2>
+          <p className="muted">
+            Com o idioma em “Detectar automaticamente”, identifica português, inglês, espanhol, francês, alemão, italiano e holandês no
+            próprio navegador (sem enviar nada extra) e manda o idioma certo ao LanguageTool. Textos curtos ou ambíguos usam a detecção do servidor.
+          </p>
+        </div>
+        <Switch label="Detecção de idioma local" checked={settings.localLanguageDetection} onChange={(on) => saveSettings({ localLanguageDetection: on })} />
+      </div>
+    </section>
+  );
+}
+
 function Options() {
   const settings = useSettings();
   if (!settings) return null;
@@ -93,6 +111,7 @@ function Options() {
         <img src="../icons/icon48.png" alt="" />
         <h1>OmniSpell — Configurações</h1>
       </header>
+      <LanguageDetection settings={settings} />
       <ListEditor settings={settings} field="disabledDomains" title="Sites desabilitados" hint="A correção não roda nesses domínios (ex.: bancos)." placeholder="exemplo.com.br" />
       <ListEditor settings={settings} field="dictionary" title="Dicionário pessoal" hint="Palavras que nunca são marcadas como erro de ortografia." placeholder="Nova palavra" />
       <ListEditor settings={settings} field="ignoredRules" title="Regras ignoradas" hint="Regras desativadas pelo botão “Ignorar regra” do card." />

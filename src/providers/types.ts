@@ -1,7 +1,8 @@
-import type { Language, Match } from '../shared/types';
+import type { Match } from '../shared/types';
 
 /** A grammar/spelling engine. Offsets in returned matches are relative to `text`. */
 export interface GrammarProvider {
   readonly name: string;
-  check(text: string, language: Language, signal: AbortSignal): Promise<Match[]>;
+  /** language: a LanguageTool code ("pt-BR", "de-DE"...) or "auto". */
+  check(text: string, language: string, signal: AbortSignal): Promise<Match[]>;
 }

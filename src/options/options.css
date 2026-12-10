@@ -10,3 +10,5 @@ section { padding: 18px 0; border-bottom: 1px solid var(--line); }
 .grid .span { grid-column: 1 / -1; margin: 0; }
 .grid .buttons { display: flex; gap: 8px; justify-content: flex-end; }
 .test-output { white-space: pre-wrap; background: var(--field); border: 1px solid var(--line); border-radius: 6px; padding: 8px 10px; font: inherit; }
+.toggle-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.toggle-row .switch { margin-top: 2px; }
