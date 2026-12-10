@@ -82,6 +82,9 @@ function Summary({ state, anchor, actions }: { state: UIState; anchor: DOMRect; 
       <button className="primary" disabled={!fixable} onClick={actions.fixAll}>
         Corrigir tudo{fixable ? ` (${fixable})` : ''}
       </button>
+      <button className="secondary" disabled={!state.text.trim()} onClick={() => actions.rewriteWithAI()}>
+        Reformular com IA
+      </button>
     </div>
   );
 }
@@ -133,6 +136,7 @@ function Card({ card, actions }: { card: CardState; actions: UIActions }) {
       </div>
       <div className="footer">
         <button className="link" onClick={() => actions.ignoreRule(match)}>Ignorar regra</button>
+        <button className="link" onClick={() => actions.rewriteWithAI(match)}>Reformular com IA</button>
         {match.category === 'spelling' && (
           <button className="link" onClick={() => actions.addToDictionary(word)}>Adicionar ao dicionário</button>
         )}

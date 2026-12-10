@@ -6,6 +6,7 @@ import type { Settings } from '../shared/types';
 import { useSettings } from '../shared/useSettings';
 import '../shared/page.css';
 import './options.css';
+import { RewriteSettings } from './RewriteSettings';
 
 type ListKey = 'disabledDomains' | 'dictionary' | 'ignoredRules';
 
@@ -96,6 +97,7 @@ function Options() {
       <ListEditor settings={settings} field="dictionary" title="Dicionário pessoal" hint="Palavras que nunca são marcadas como erro de ortografia." placeholder="Nova palavra" />
       <ListEditor settings={settings} field="ignoredRules" title="Regras ignoradas" hint="Regras desativadas pelo botão “Ignorar regra” do card." />
       <ApiUrlEditor settings={settings} />
+      <RewriteSettings />
     </main>
   );
 }

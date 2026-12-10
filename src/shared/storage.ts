@@ -1,5 +1,5 @@
-import { DEFAULT_SETTINGS } from './constants';
-import type { Settings } from './types';
+import { DEFAULT_SETTINGS, REWRITE_CONFIG_KEY } from './constants';
+import type { RewriteConfig, Settings } from './types';
 
 // Settings live as flat keys in chrome.storage.local; missing keys fall back to the defaults.
 export async function getSettings(): Promise<Settings> {
@@ -26,4 +26,15 @@ export async function toggleInList(key: 'disabledDomains' | 'dictionary' | 'igno
 
 export function isHostDisabled(settings: Settings, hosts: string[]): boolean {
   return hosts.some((h) => h && settings.disabledDomains.includes(h));
+}
+
+const DEFAULT_REWRITE_CONFIG: RewriteConfig = { preset: 'ollama', url: '', model: '', apiKey: '' };
+
+export async function getRewriteConfig(): Promise<RewriteConfig> {
+  const stored = (await chrome.storage.local.get(REWRITE_CONFIG_KEY))[REWRITE_CONFIG_KEY] as Partial<RewriteConfig> | undefined;
+  return { ...DEFAULT_REWRITE_CONFIG, ...stored };
+}
+
+export function saveRewriteConfig(config: RewriteConfig): Promise<void> {
+  return chrome.storage.local.set({ [REWRITE_CONFIG_KEY]: config });
 }

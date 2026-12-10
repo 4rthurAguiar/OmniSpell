@@ -31,6 +31,8 @@ export interface UIActions {
   cardHover(inside: boolean): void;
   toggleSummary(): void;
   closeSelection(): void;
+  /** Opens the side panel in rewrite mode: the match's sentence, or the whole field without a match. */
+  rewriteWithAI(match?: Match): void;
 }
 
 export interface Store<T> {

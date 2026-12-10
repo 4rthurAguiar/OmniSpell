@@ -1,4 +1,4 @@
-import type { Category, Language, Settings } from './types';
+import type { Category, Language, RewriteMode, Settings } from './types';
 
 export const DEFAULT_API_URL = 'https://api.languagetool.org/v2/check';
 export const MAX_SENTENCES_PER_BATCH = 4;
@@ -33,3 +33,23 @@ export const CATEGORY_LABELS: Record<Category, string> = {
 export const CHECK_SELECTION_MSG = 'omnispell:check-selection';
 /** chrome.storage.session key holding the text the side panel should check. */
 export const SELECTION_KEY = 'selectionCheck';
+
+/** Port name for streaming AI rewrites between extension UI and the service worker. */
+export const REWRITE_PORT = 'omnispell-rewrite-stream';
+/** chrome.storage.local key of the rewrite provider config (kept out of Settings: content scripts never read it). */
+export const REWRITE_CONFIG_KEY = 'rewriteConfig';
+/** Content script -> service worker: open the side panel in rewrite mode for this text. */
+export const OPEN_REWRITE_MSG = 'omnispell:open-rewrite';
+/** Side panel -> content script: apply a rewrite in the source editor. */
+export const APPLY_REWRITE_MSG = 'omnispell:apply-rewrite';
+/** Service worker -> Google Docs bridge: extract the document text. */
+export const GDOCS_EXTRACT_MSG = 'omnispell:gdocs-extract';
+/** Popup -> service worker: extract the Google Docs text of a tab into the side panel. */
+export const GDOCS_CHECK_MSG = 'omnispell:gdocs-check';
+
+export const REWRITE_MODES: { value: RewriteMode; label: string }[] = [
+  { value: 'formal', label: 'Formal' },
+  { value: 'concise', label: 'Conciso' },
+  { value: 'fluent', label: 'Fluente' },
+  { value: 'simple', label: 'Simples' },
+];

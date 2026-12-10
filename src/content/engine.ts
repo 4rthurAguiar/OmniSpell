@@ -1,9 +1,9 @@
 // Content engine, imported on demand by loader.ts when a checkable editor gets focus (or a selection check arrives).
-import { DEFAULT_SETTINGS, HOVER_DELAY_MS } from '../shared/constants';
+import { DEFAULT_SETTINGS, HOVER_DELAY_MS, OPEN_REWRITE_MSG } from '../shared/constants';
 import { deepActiveElement, findEditor } from '../shared/dom';
 import { getSettings, isHostDisabled, onSettingsChanged, toggleInList } from '../shared/storage';
-import { applyUserFilters, fixAllOrder, rebase } from '../shared/text';
-import type { CheckRequest, CheckResponse, Match, Settings } from '../shared/types';
+import { applyUserFilters, fixAllOrder, rebase, segmentSentences } from '../shared/text';
+import type { ApplyRewriteMessage, CheckRequest, CheckResponse, Match, Settings } from '../shared/types';
 import { createAdapter, type EditorAdapter } from './editor-adapter';
 import { createHighlighter, removeHighlightStyles, visibleRect, type Highlighter } from './highlighter';
 import { mountUI, type UI } from './ui/mount';
@@ -317,7 +317,48 @@ const actions: UIActions = {
   closeSelection() {
     ui.store.set({ selection: null });
   },
+  rewriteWithAI(match) {
+    const session = (match && cardSession) || active;
+    closeCard();
+    ui.store.set({ summaryOpen: false });
+    if (!session) return;
+    let offset = 0;
+    let text = session.text;
+    if (match) {
+      // Rewrite just the sentence that contains the issue.
+      const sentence = segmentSentences(text).find((s) => match.offset >= s.start && match.offset < s.start + s.text.length);
+      if (sentence) {
+        offset = sentence.start;
+        text = sentence.text.trimEnd();
+      }
+    }
+    if (!text.trim()) return;
+    void chrome.runtime.sendMessage({ type: OPEN_REWRITE_MSG, text, editorId: session.id, offset }).catch(() => {});
+  },
 };
+
+/** Side panel "Aplicar no campo": replaces the original text with the rewrite in the source editor. */
+async function applyRewrite(msg: ApplyRewriteMessage): Promise<{ ok: boolean; error?: string }> {
+  let session = [...sessions.values()].find((s) => s.id === msg.editorId) ?? active;
+  if (!session) {
+    const el = findEditor(deepActiveElement());
+    if (el) activate(el);
+    session = active;
+  }
+  if (!session) return { ok: false, error: 'Clique no campo de origem e tente de novo.' };
+  const text = session.adapter.getText();
+  let index = msg.offset !== undefined && text.startsWith(msg.original, msg.offset) ? msg.offset : -1;
+  if (index < 0) {
+    // The field changed since: use the occurrence closest to where the text was.
+    const near = msg.offset ?? 0;
+    for (let i = text.indexOf(msg.original); i >= 0; i = text.indexOf(msg.original, i + 1)) {
+      if (index < 0 || Math.abs(i - near) < Math.abs(index - near)) index = i;
+    }
+  }
+  if (index < 0) return { ok: false, error: 'O texto original não foi encontrado no campo (ele foi editado?).' };
+  const ok = await session.adapter.replace(index, msg.original.length, msg.text);
+  return ok ? { ok } : { ok, error: 'O editor recusou a alteração.' };
+}
 
 function onSettings(next: Settings): void {
   const recheck = next.language !== settings.language || next.apiUrl !== settings.apiUrl;
@@ -402,6 +443,12 @@ function init(): Promise<void> {
 export async function start(editor: HTMLElement): Promise<void> {
   await init();
   if (editor.isConnected) activate(editor);
+}
+
+/** Entry point for the side panel's "Aplicar no campo". */
+export async function applyRewriteMessage(msg: ApplyRewriteMessage): Promise<{ ok: boolean; error?: string }> {
+  await init();
+  return applyRewrite(msg);
 }
 
 /** Shows the in-page selection check modal (used when chrome.sidePanel is unavailable). */

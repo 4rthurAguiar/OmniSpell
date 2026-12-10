@@ -78,3 +78,8 @@ button { font: inherit; cursor: pointer; }
 
 .backdrop { position: fixed; inset: 0; display: grid; place-items: center; background: rgba(15, 23, 42, .35); }
 .modal { position: relative; width: min(560px, calc(100vw - 32px)); max-height: calc(100vh - 48px); overflow: auto; }
+.secondary {
+  width: 100%; margin-top: 6px; padding: 7px; border: 1px solid #c7d2fe; border-radius: 7px; background: #eef2ff; color: #3730a3; font-weight: 600;
+}
+.secondary:hover:not(:disabled) { background: #e0e7ff; }
+.secondary:disabled { opacity: .5; cursor: default; }

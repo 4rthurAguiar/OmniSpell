@@ -4,7 +4,7 @@
   "short_name": "OmniSpell",
   "version": "0.0.0",
   "description": "Correção ortográfica e gramatical em tempo real em campos de texto (LanguageTool).",
-  "minimum_chrome_version": "110",
+  "minimum_chrome_version": "111",
   "permissions": [
     "storage",
     "activeTab",
@@ -32,7 +32,29 @@
       ],
       "all_frames": true,
       "match_about_blank": true,
-      "run_at": "document_idle"
+      "run_at": "document_idle",
+      "exclude_matches": [
+        "https://docs.google.com/document/*"
+      ]
+    },
+    {
+      "matches": [
+        "https://docs.google.com/document/*"
+      ],
+      "js": [
+        "gdocs-main.js"
+      ],
+      "world": "MAIN",
+      "run_at": "document_start"
+    },
+    {
+      "matches": [
+        "https://docs.google.com/document/*"
+      ],
+      "js": [
+        "gdocs-bridge.js"
+      ],
+      "run_at": "document_start"
     }
   ],
   "web_accessible_resources": [
