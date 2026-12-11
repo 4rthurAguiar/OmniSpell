@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import { REWRITE_PRESETS, originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../providers/rewrite/presets';
+import { REWRITE_PRESETS, migrateRewriteConfig, originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../providers/rewrite/presets';
 import { streamRewrite } from '../shared/rewrite-client';
 import { getRewriteConfig, saveRewriteConfig } from '../shared/storage';
 import type { RewriteConfig, RewritePreset } from '../shared/types';
@@ -22,7 +22,7 @@ export function RewriteSettings() {
   const cancelTest = useRef<(() => void) | null>(null);
 
   useEffect(() => {
-    getRewriteConfig().then(setConfig);
+    getRewriteConfig().then((c) => setConfig(migrateRewriteConfig(c)));
     return () => cancelTest.current?.();
   }, []);
   if (!config) return null;

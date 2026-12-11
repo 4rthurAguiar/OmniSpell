@@ -82,10 +82,13 @@ function Popup() {
       )}
 
       <footer>
-        <a href="#" onClick={(e) => { e.preventDefault(); chrome.runtime.openOptionsPage(); }}>Configurações</a>
+        <a href="#" onClick={(e) => { e.preventDefault(); void chrome.runtime.openOptionsPage(); window.close(); }}>Configurações</a>
       </footer>
     </main>
   );
 }
+
+// Close as soon as the user clicks outside the popup (Chrome/Brave).
+window.addEventListener('blur', () => window.close());
 
 createRoot(document.getElementById('root')!).render(<Popup />);

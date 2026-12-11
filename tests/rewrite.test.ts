@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
 import { GeminiProvider } from '../src/providers/rewrite/gemini.ts';
 import { OpenAICompatibleProvider } from '../src/providers/rewrite/openai-compatible.ts';
-import { createRewriteProvider, originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../src/providers/rewrite/presets.ts';
+import { GEMINI_DEFAULT_MODEL, REWRITE_PRESETS, createRewriteProvider, migrateRewriteConfig, originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../src/providers/rewrite/presets.ts';
 import { buildRewritePrompt } from '../src/providers/rewrite/prompt.ts';
 import { createEventParser, geminiDelta, openAIDelta, readEventStream } from '../src/providers/rewrite/stream.ts';
 import type { RewriteMode } from '../src/shared/types.ts';
@@ -120,7 +120,7 @@ test('Gemini provider uses the model URL, the x-goog-api-key header and SSE part
   assert.ok(provider instanceof GeminiProvider);
   const out = await collect(provider.rewrite('oi tudo bem', 'fluent', new AbortController().signal));
   assert.equal(out.join(''), 'Olá, tudo bem?');
-  assert.equal(request!.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse');
+  assert.equal(request!.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse');
   assert.equal((request!.init.headers as Record<string, string>)['x-goog-api-key'], 'AIza-test');
   assert.ok(!request!.url.includes('AIza-test'), 'the key must not go in the URL');
 });
@@ -176,4 +176,26 @@ test('presets: defaults, required keys, free-only OpenRouter models and origin p
   assert.equal(rewriteConfigProblem({ preset: 'openrouter-free', url: '', model: '', apiKey: 'k' }), null);
   assert.match(rewriteConfigProblem({ preset: 'ollama', url: 'ftp://x', model: '', apiKey: '' })!, /http/);
   assert.equal(originPattern(resolveRewriteConfig({ preset: 'gemini-free', url: '', model: '', apiKey: 'k' }).url), 'https://generativelanguage.googleapis.com/*');
+});
+
+test('Gemini default model is gemini-3.5-flash-lite', () => {
+  assert.equal(GEMINI_DEFAULT_MODEL, 'gemini-3.5-flash-lite');
+  assert.equal(REWRITE_PRESETS['gemini-free'].model, 'gemini-3.5-flash-lite');
+  const resolved = resolveRewriteConfig({ preset: 'gemini-free', url: '', model: '', apiKey: 'k' });
+  assert.equal(resolved.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse');
+});
+
+test('saved configs with the retired gemini-2.5-flash are migrated automatically', () => {
+  const base = { preset: 'gemini-free' as const, apiKey: 'k' };
+  const byModel = resolveRewriteConfig({ ...base, url: '', model: 'gemini-2.5-flash' });
+  assert.equal(byModel.model, 'gemini-3.5-flash-lite');
+  assert.ok(byModel.url.includes('models/gemini-3.5-flash-lite:streamGenerateContent'));
+  const oldUrl = 'https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse';
+  const byUrl = migrateRewriteConfig({ ...base, url: oldUrl, model: '' });
+  assert.equal(byUrl.url, 'https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash-lite:streamGenerateContent?alt=sse');
+  // Other models and other presets are left alone.
+  assert.equal(migrateRewriteConfig({ ...base, url: '', model: 'gemini-2.5-flash-lite' }).model, 'gemini-2.5-flash-lite');
+  assert.equal(migrateRewriteConfig({ ...base, url: '', model: 'gemini-2.5-pro' }).model, 'gemini-2.5-pro');
+  const groq = { preset: 'groq' as const, url: '', model: 'gemini-2.5-flash', apiKey: 'k' };
+  assert.equal(migrateRewriteConfig(groq), groq);
 });

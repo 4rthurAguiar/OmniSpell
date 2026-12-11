@@ -111,7 +111,7 @@ permissão **só para a origem do provedor escolhido**; nada é adicionado a `ho
 | `ollama`: Ollama / LM Studio (local, grátis) | `http://localhost:11434/v1/chat/completions` | `llama3.2` | não precisa |
 | `groq`: Groq Free Tier | `https://api.groq.com/openai/v1/chat/completions` | `llama-3.3-70b-versatile` | [console.groq.com/keys](https://console.groq.com/keys) |
 | `openrouter-free`: OpenRouter, modelos `:free` | `https://openrouter.ai/api/v1/chat/completions` | `meta-llama/llama-3.3-70b-instruct:free` | [openrouter.ai/keys](https://openrouter.ai/keys) (só aceita modelos terminados em `:free`) |
-| `gemini-free`: Google Gemini API Free Tier | `…/v1beta/models/{model}:streamGenerateContent?alt=sse` | `gemini-2.5-flash` | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (header `x-goog-api-key`) |
+| `gemini-free`: Google Gemini API Free Tier | `…/v1beta/models/{model}:streamGenerateContent?alt=sse` | `gemini-3.5-flash-lite` (configurações salvas com `gemini-2.5-flash`, desativado pelo Google, são migradas automaticamente) | [aistudio.google.com/apikey](https://aistudio.google.com/apikey) (header `x-goog-api-key`) |
 
 - **Ollama:** `ollama pull llama3.2` e inicie o servidor aceitando a origem da extensão: `OLLAMA_ORIGINS=chrome-extension://* ollama serve`
   (no Windows: `setx OLLAMA_ORIGINS "chrome-extension://*"` e reinicie o Ollama). Sem isso o Ollama responde HTTP 403.

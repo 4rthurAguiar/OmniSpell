@@ -4,6 +4,7 @@ import { deepActiveElement, findEditor } from '../shared/dom';
 import { getSettings, isHostDisabled, onSettingsChanged, toggleInList } from '../shared/storage';
 import { applyUserFilters, fixAllOrder, rebase, segmentSentences } from '../shared/text';
 import type { ApplyRewriteMessage, CheckRequest, CheckResponse, Match, Settings } from '../shared/types';
+import { installDismiss } from './dismiss';
 import { createAdapter, type EditorAdapter } from './editor-adapter';
 import { createHighlighter, removeHighlightStyles, visibleRect, type Highlighter } from './highlighter';
 import { mountUI, type UI } from './ui/mount';
@@ -404,23 +405,20 @@ function init(): Promise<void> {
     signal.addEventListener('abort', unsubscribe);
 
     document.addEventListener('focusin', onFocusIn, { capture: true, signal });
-    document.addEventListener(
-      'mousedown',
-      (e) => {
-        if (e.target === ui.host) return; // clicks inside our shadow root are retargeted to the host
-        closeCard();
-        if (ui.store.get().summaryOpen) ui.store.set({ summaryOpen: false });
+    installDismiss(
+      document,
+      ui.host,
+      {
+        outside() {
+          closeCard();
+          if (ui.store.get().summaryOpen) ui.store.set({ summaryOpen: false });
+        },
+        escape() {
+          closeCard();
+          ui.store.set({ summaryOpen: false, selection: null });
+        },
       },
-      { capture: true, signal },
-    );
-    document.addEventListener(
-      'keydown',
-      (e) => {
-        if (e.key !== 'Escape') return;
-        closeCard();
-        ui.store.set({ summaryOpen: false, selection: null });
-      },
-      { capture: true, signal },
+      signal,
     );
     // Capturing scroll on window also receives scrolls of every ancestor container.
     addEventListener('scroll', reposition, { capture: true, passive: true, signal });

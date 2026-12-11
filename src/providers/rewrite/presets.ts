@@ -13,6 +13,10 @@ interface PresetInfo {
   help: string;
 }
 
+export const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
+// Retired for new users (the API answers HTTP 404), so saved configs that still name it are migrated.
+const GEMINI_RETIRED_MODEL = /(^|models\/)gemini-2\.5-flash(?=$|[:?/])/;
+
 /** Free providers only. */
 export const REWRITE_PRESETS: Record<RewritePreset, PresetInfo> = {
   ollama: {
@@ -43,14 +47,22 @@ export const REWRITE_PRESETS: Record<RewritePreset, PresetInfo> = {
     label: 'Google Gemini API (Free Tier)',
     kind: 'gemini',
     url: 'https://generativelanguage.googleapis.com/v1beta/models/{model}:streamGenerateContent?alt=sse',
-    model: 'gemini-2.5-flash',
+    model: GEMINI_DEFAULT_MODEL,
     needsKey: true,
     help: 'Crie uma chave gratuita em https://aistudio.google.com/apikey',
   },
 };
 
+/** Saved config with retired defaults replaced (gemini-2.5-flash -> gemini-3.5-flash-lite). */
+export function migrateRewriteConfig(config: RewriteConfig): RewriteConfig {
+  if (config.preset !== 'gemini-free') return config;
+  const fix = (s: string) => s.replace(GEMINI_RETIRED_MODEL, `$1${GEMINI_DEFAULT_MODEL}`);
+  return { ...config, model: fix(config.model.trim()), url: fix(config.url.trim()) };
+}
+
 /** Config with preset defaults applied and {model} expanded in the URL. */
-export function resolveRewriteConfig(config: RewriteConfig): RewriteConfig {
+export function resolveRewriteConfig(saved: RewriteConfig): RewriteConfig {
+  const config = migrateRewriteConfig(saved);
   const preset = REWRITE_PRESETS[config.preset] ?? REWRITE_PRESETS.ollama;
   const model = config.model.trim() || preset.model;
   const url = (config.url.trim() || preset.url).replace('{model}', model);
