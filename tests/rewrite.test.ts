@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
-import { GeminiProvider } from '../src/providers/rewrite/gemini.ts';
+import { EMPTY_OUTPUT_MESSAGE, GeminiProvider, replacementModel } from '../src/providers/rewrite/gemini.ts';
 import { OpenAICompatibleProvider } from '../src/providers/rewrite/openai-compatible.ts';
 import { GEMINI_DEFAULT_MODEL, REWRITE_PRESETS, createRewriteProvider, migrateRewriteConfig, originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../src/providers/rewrite/presets.ts';
 import { buildRewritePrompt } from '../src/providers/rewrite/prompt.ts';
@@ -198,4 +198,86 @@ test('saved configs with the retired gemini-2.5-flash are migrated automatically
   assert.equal(migrateRewriteConfig({ ...base, url: '', model: 'gemini-2.5-pro' }).model, 'gemini-2.5-pro');
   const groq = { preset: 'groq' as const, url: '', model: 'gemini-2.5-flash', apiKey: 'k' };
   assert.equal(migrateRewriteConfig(groq), groq);
+});
+
+// ---------- Gemini: retired models, 404 fallback, empty output ----------
+
+const GEMINI_URL = (model: string) => `https://generativelanguage.googleapis.com/v1beta/models/${model}:streamGenerateContent?alt=sse`;
+const RETIRED_404 = {
+  error: {
+    code: 404,
+    message: 'This model models/gemini-2.5-flash is no longer available to new users. Please update your code to use models/gemini-3.5-flash-lite.',
+    status: 'NOT_FOUND',
+  },
+};
+
+test('replacementModel picks the model the 404 recommends, else the default for a retired model', () => {
+  assert.equal(replacementModel('gemini-2.5-flash', RETIRED_404.error.message), 'gemini-3.5-flash-lite');
+  assert.equal(replacementModel('gemini-2.5-flash', 'not found'), 'gemini-3.5-flash-lite');
+  assert.equal(replacementModel('gemini-9-custom', 'models/gemini-9-custom is not found'), null);
+  assert.equal(replacementModel('gemini-3.5-flash-lite', 'not found'), null);
+});
+
+test('Gemini retries once with the recommended model after HTTP 404', async () => {
+  const urls: string[] = [];
+  globalThis.fetch = (async (url: string) => {
+    urls.push(url);
+    if (url.includes('gemini-2.5-flash')) return new Response(JSON.stringify(RETIRED_404), { status: 404 });
+    return new Response(body([sse({ candidates: [{ content: { parts: [{ text: 'Tudo certo.' }] } }] })]));
+  }) as typeof fetch;
+  const out = await collect(new GeminiProvider(GEMINI_URL('gemini-2.5-flash'), 'k').rewrite('tudo certo', 'formal', new AbortController().signal));
+  assert.equal(out.join(''), 'Tudo certo.');
+  assert.deepEqual(urls, [GEMINI_URL('gemini-2.5-flash'), GEMINI_URL('gemini-3.5-flash-lite')]);
+});
+
+test('Gemini 404 without a better model is reported once, with the API message', async () => {
+  let calls = 0;
+  globalThis.fetch = (async () => {
+    calls++;
+    return new Response(JSON.stringify({ error: { message: 'models/gemini-x-custom is not found' } }), { status: 404 });
+  }) as typeof fetch;
+  await assert.rejects(collect(new GeminiProvider(GEMINI_URL('gemini-x-custom'), 'k').rewrite('oi', 'formal', new AbortController().signal)), /Gemini: HTTP 404 — models\/gemini-x-custom is not found/);
+  assert.equal(calls, 1);
+});
+
+test('an empty Gemini stream (e.g. safety block) becomes a friendly error', async () => {
+  globalThis.fetch = (async () => new Response(body([sse({ candidates: [{ finishReason: 'SAFETY', content: { parts: [] } }] })]))) as typeof fetch;
+  await assert.rejects(
+    collect(new GeminiProvider(GEMINI_URL('gemini-3.5-flash-lite'), 'k').rewrite('texto', 'formal', new AbortController().signal)),
+    { message: 'O provedor não retornou texto (possível filtro de conteúdo: SAFETY).' },
+  );
+  globalThis.fetch = (async () => new Response(body([]))) as typeof fetch;
+  await assert.rejects(collect(new GeminiProvider(GEMINI_URL('gemini-3.5-flash-lite'), 'k').rewrite('texto', 'formal', new AbortController().signal)), {
+    message: EMPTY_OUTPUT_MESSAGE,
+  });
+});
+
+test('getRewriteConfig migrates gemini-2.5-flash and persists it in chrome.storage.local', async () => {
+  const store: Record<string, unknown> = {
+    rewriteConfig: { preset: 'gemini-free', url: GEMINI_URL('gemini-2.5-flash'), model: 'gemini-2.5-flash', apiKey: 'k' },
+  };
+  const writes: unknown[] = [];
+  (globalThis as { chrome?: unknown }).chrome = {
+    storage: {
+      local: {
+        get: async (key: string) => ({ [key]: store[key] }),
+        set: async (items: Record<string, unknown>) => {
+          writes.push(items);
+          Object.assign(store, items);
+        },
+      },
+    },
+  };
+  try {
+    const { getRewriteConfig } = await import('../src/shared/storage.ts');
+    const config = await getRewriteConfig();
+    assert.equal(config.model, 'gemini-3.5-flash-lite');
+    assert.equal(config.url, GEMINI_URL('gemini-3.5-flash-lite'));
+    assert.deepEqual(store.rewriteConfig, config);
+    assert.equal(writes.length, 1);
+    await getRewriteConfig(); // already migrated: no more writes
+    assert.equal(writes.length, 1);
+  } finally {
+    delete (globalThis as { chrome?: unknown }).chrome;
+  }
 });

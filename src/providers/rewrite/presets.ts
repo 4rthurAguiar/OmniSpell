@@ -1,3 +1,4 @@
+import { GEMINI_DEFAULT_MODEL, migrateRewriteConfig } from '../../shared/rewrite-migration.ts';
 import type { RewriteConfig, RewritePreset } from '../../shared/types.ts';
 import { GeminiProvider } from './gemini.ts';
 import { OpenAICompatibleProvider } from './openai-compatible.ts';
@@ -13,9 +14,8 @@ interface PresetInfo {
   help: string;
 }
 
-export const GEMINI_DEFAULT_MODEL = 'gemini-3.5-flash-lite';
-// Retired for new users (the API answers HTTP 404), so saved configs that still name it are migrated.
-const GEMINI_RETIRED_MODEL = /(^|models\/)gemini-2\.5-flash(?=$|[:?/])/;
+
+export { GEMINI_DEFAULT_MODEL, migrateRewriteConfig };
 
 /** Free providers only. */
 export const REWRITE_PRESETS: Record<RewritePreset, PresetInfo> = {
@@ -52,13 +52,6 @@ export const REWRITE_PRESETS: Record<RewritePreset, PresetInfo> = {
     help: 'Crie uma chave gratuita em https://aistudio.google.com/apikey',
   },
 };
-
-/** Saved config with retired defaults replaced (gemini-2.5-flash -> gemini-3.5-flash-lite). */
-export function migrateRewriteConfig(config: RewriteConfig): RewriteConfig {
-  if (config.preset !== 'gemini-free') return config;
-  const fix = (s: string) => s.replace(GEMINI_RETIRED_MODEL, `$1${GEMINI_DEFAULT_MODEL}`);
-  return { ...config, model: fix(config.model.trim()), url: fix(config.url.trim()) };
-}
 
 /** Config with preset defaults applied and {model} expanded in the URL. */
 export function resolveRewriteConfig(saved: RewriteConfig): RewriteConfig {

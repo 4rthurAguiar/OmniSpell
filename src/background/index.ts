@@ -1,5 +1,6 @@
 import {
   CHECK_SELECTION_MSG,
+  CLOSE_SIDEPANEL_MSG,
   DEFAULT_API_URL,
   GDOCS_CHECK_MSG,
   GDOCS_EXTRACT_MSG,
@@ -38,11 +39,16 @@ const errorText = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
 // ---------- side panel ----------
 
+let lastSidePanelOpenedAt = 0;
+/** A page click right after opening the panel (the click that opened it) must not close it. */
+const CLOSE_GRACE_MS = 450;
+
 /**
  * Shows a request in the side panel. sidePanel.open needs the user gesture, so it is called before any
  * await; without the API (or if it fails) the panel page opens in a small window instead.
  */
 function openPanel(windowId: number | undefined, request: PanelRequest | Promise<PanelRequest>): void {
+  lastSidePanelOpenedAt = Date.now();
   const opened = typeof chrome.sidePanel?.open === 'function' && windowId !== undefined ? chrome.sidePanel.open({ windowId }) : Promise.reject();
   opened.catch(() => chrome.windows.create({ url: chrome.runtime.getURL('sidepanel/index.html'), type: 'popup', width: 440, height: 720 }));
   if (request instanceof Promise) void chrome.storage.session.set({ [SELECTION_KEY]: { text: '', at: Date.now(), loading: true } satisfies PanelRequest });
@@ -99,8 +105,16 @@ chrome.runtime.onConnect.addListener((port) => {
 
 type OpenRewriteMessage = { type: typeof OPEN_REWRITE_MSG; text: string; editorId?: string; offset?: number };
 type GdocsCheckMessage = { type: typeof GDOCS_CHECK_MSG; tabId: number };
+type CloseSidePanelMessage = { type: typeof CLOSE_SIDEPANEL_MSG };
 
-chrome.runtime.onMessage.addListener((msg: CheckRequest | OpenRewriteMessage | GdocsCheckMessage, sender, sendResponse) => {
+chrome.runtime.onMessage.addListener((msg: CheckRequest | OpenRewriteMessage | GdocsCheckMessage | CloseSidePanelMessage, sender, sendResponse) => {
+  if (msg?.type === CLOSE_SIDEPANEL_MSG && sender.tab) {
+    // Relay to the side panel (the worker's own sendMessage reaches extension pages, not itself).
+    if (Date.now() - lastSidePanelOpenedAt > CLOSE_GRACE_MS) {
+      chrome.runtime.sendMessage({ type: CLOSE_SIDEPANEL_MSG, windowId: sender.tab.windowId }).catch(() => {});
+    }
+    return false;
+  }
   if (msg?.type === 'check') {
     handleCheck(msg).then(sendResponse);
     return true; // async response
@@ -111,6 +125,7 @@ chrome.runtime.onMessage.addListener((msg: CheckRequest | OpenRewriteMessage | G
     openPanel(sender.tab.windowId, { text: msg.text, at: Date.now(), mode: 'rewrite', source });
   }
   if (msg?.type === GDOCS_CHECK_MSG) {
+    lastSidePanelOpenedAt = Date.now();
     // From the popup, which already opened the side panel (it holds the user gesture).
     void gdocsRequest(msg.tabId).then((r) => chrome.storage.session.set({ [SELECTION_KEY]: r }));
   }

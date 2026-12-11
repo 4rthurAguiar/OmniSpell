@@ -1,5 +1,5 @@
 // Content engine, imported on demand by loader.ts when a checkable editor gets focus (or a selection check arrives).
-import { DEFAULT_SETTINGS, HOVER_DELAY_MS, OPEN_REWRITE_MSG } from '../shared/constants';
+import { CLOSE_SIDEPANEL_MSG, DEFAULT_SETTINGS, KEEP_SIDEPANEL_MSG, HOVER_DELAY_MS, OPEN_REWRITE_MSG } from '../shared/constants';
 import { deepActiveElement, findEditor } from '../shared/dom';
 import { getSettings, isHostDisabled, onSettingsChanged, toggleInList } from '../shared/storage';
 import { applyUserFilters, fixAllOrder, rebase, segmentSentences } from '../shared/text';
@@ -409,9 +409,15 @@ function init(): Promise<void> {
       document,
       ui.host,
       {
-        outside() {
+        outside(e) {
           closeCard();
           if (ui.store.get().summaryOpen) ui.store.set({ summaryOpen: false });
+          // Primary button only: a right-click opens the context menu ("Reformular com IA"), not a dismissal.
+          if (e.button === 0) chrome.runtime.sendMessage({ type: CLOSE_SIDEPANEL_MSG }).catch(() => {});
+        },
+        inside() {
+          // The page takes focus from the side panel; this click may be "Reformular com IA", which reuses the panel.
+          chrome.runtime.sendMessage({ type: KEEP_SIDEPANEL_MSG }).catch(() => {});
         },
         escape() {
           closeCard();

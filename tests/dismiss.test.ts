@@ -11,7 +11,7 @@ function setup() {
   host.attachShadow({ mode: 'open' }).append(button);
   const calls: string[] = [];
   const controller = new window.AbortController();
-  installDismiss(doc, host, { outside: () => calls.push('outside'), escape: () => calls.push('escape') }, controller.signal);
+  installDismiss(doc, host, { outside: () => calls.push('outside'), inside: () => calls.push('inside'), escape: () => calls.push('escape') }, controller.signal);
   const pointerdown = (el: Element) => el.dispatchEvent(new window.MouseEvent('pointerdown', { bubbles: true, composed: true }));
   const key = (k: string) => doc.body.dispatchEvent(new window.KeyboardEvent('keydown', { key: k, bubbles: true }));
   return { window, doc, host, button, calls, controller, pointerdown, key };
@@ -21,10 +21,10 @@ test('pointerdown outside <spellcheck-ext-root> dismisses; inside its shadow roo
   const { doc, host, button, calls, pointerdown } = setup();
   pointerdown(button); // inside the shadow root: composedPath contains the host
   pointerdown(host);
-  assert.deepEqual(calls, []);
+  assert.deepEqual(calls, ['inside', 'inside']);
   pointerdown(doc.getElementById('ta')!);
   pointerdown(doc.body);
-  assert.deepEqual(calls, ['outside', 'outside']);
+  assert.deepEqual(calls, ['inside', 'inside', 'outside', 'outside']);
 });
 
 test('isOutside follows composedPath across shadow roots', () => {

@@ -1,5 +1,6 @@
-import { DEFAULT_SETTINGS, REWRITE_CONFIG_KEY } from './constants';
-import type { RewriteConfig, Settings } from './types';
+import { DEFAULT_SETTINGS, REWRITE_CONFIG_KEY } from './constants.ts';
+import { migrateRewriteConfig } from './rewrite-migration.ts';
+import type { RewriteConfig, Settings } from './types.ts';
 
 // Settings live as flat keys in chrome.storage.local; missing keys fall back to the defaults.
 export async function getSettings(): Promise<Settings> {
@@ -32,7 +33,11 @@ const DEFAULT_REWRITE_CONFIG: RewriteConfig = { preset: 'ollama', url: '', model
 
 export async function getRewriteConfig(): Promise<RewriteConfig> {
   const stored = (await chrome.storage.local.get(REWRITE_CONFIG_KEY))[REWRITE_CONFIG_KEY] as Partial<RewriteConfig> | undefined;
-  return { ...DEFAULT_REWRITE_CONFIG, ...stored };
+  const config = { ...DEFAULT_REWRITE_CONFIG, ...stored };
+  const migrated = migrateRewriteConfig(config);
+  // Persist the migration so the retired model is gone from storage for good.
+  if (stored && (migrated.model !== config.model || migrated.url !== config.url)) await saveRewriteConfig(migrated);
+  return migrated;
 }
 
 export function saveRewriteConfig(config: RewriteConfig): Promise<void> {

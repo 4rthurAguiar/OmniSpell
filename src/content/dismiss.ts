@@ -3,7 +3,9 @@
 
 export interface DismissHandlers {
   /** pointerdown outside the host element. */
-  outside(): void;
+  outside(event: PointerEvent): void;
+  /** pointerdown inside the host element. */
+  inside?(event: PointerEvent): void;
   escape(): void;
 }
 
@@ -15,6 +17,6 @@ export function isOutside(event: Event, host: Element): boolean {
 export function installDismiss(doc: Document, host: Element, handlers: DismissHandlers, signal: AbortSignal): void {
   // Capture + pointerdown: runs before the page's handlers and before the next click, so a click on an
   // underlined word closes the old card here and opens the new one in that click.
-  doc.addEventListener('pointerdown', (e) => isOutside(e, host) && handlers.outside(), { capture: true, signal });
+  doc.addEventListener('pointerdown', (e) => (isOutside(e, host) ? handlers.outside(e) : handlers.inside?.(e)), { capture: true, signal });
   doc.addEventListener('keydown', (e) => e.key === 'Escape' && handlers.escape(), { capture: true, signal });
 }

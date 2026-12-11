@@ -47,6 +47,10 @@ export const APPLY_REWRITE_MSG = 'omnispell:apply-rewrite';
 export const GDOCS_EXTRACT_MSG = 'omnispell:gdocs-extract';
 /** Popup -> service worker: extract the Google Docs text of a tab into the side panel. */
 export const GDOCS_CHECK_MSG = 'omnispell:gdocs-check';
+/** Content script -> worker -> side panel: the user clicked in the page, outside the OmniSpell UI. */
+export const CLOSE_SIDEPANEL_MSG = 'close-sidepanel';
+/** Content script -> side panel: the click was inside the OmniSpell UI (e.g. "Reformular com IA"), keep it open. */
+export const KEEP_SIDEPANEL_MSG = 'keep-sidepanel';
 
 export const REWRITE_MODES: { value: RewriteMode; label: string }[] = [
   { value: 'formal', label: 'Formal' },

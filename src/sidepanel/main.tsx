@@ -3,6 +3,7 @@ import { createRoot } from 'react-dom/client';
 import { CheckView } from '../shared/CheckView';
 import { SELECTION_KEY } from '../shared/constants';
 import type { PanelRequest } from '../shared/types';
+import { installAutoClose } from './autoclose';
 import { RewriteView } from './RewriteView';
 import '../shared/page.css';
 import '../shared/check-view.css';
@@ -22,12 +23,17 @@ function usePanelRequest(): PanelRequest | null {
   return request;
 }
 
+const autoClose = installAutoClose(window, chrome.runtime.onMessage);
+autoClose.opened();
+void chrome.windows?.getCurrent().then((w) => autoClose.setWindowId(w.id)).catch(() => {});
+
 type Tab = 'check' | 'rewrite';
 
 function SidePanel() {
   const request = usePanelRequest();
   const [tab, setTab] = useState<Tab>('check');
   useEffect(() => {
+    if (request) autoClose.opened(); // a new request (re)opened the panel
     if (request && !request.loading) setTab(request.mode === 'rewrite' ? 'rewrite' : 'check');
   }, [request]);
 
@@ -42,6 +48,7 @@ function SidePanel() {
       <header className="brand">
         <img src="../icons/icon48.png" alt="" />
         <h1>OmniSpell</h1>
+        <button className="sp-close" aria-label="Fechar" title="Fechar (Esc)" onClick={() => window.close()}>×</button>
       </header>
       <nav className="sp-tabs" role="tablist" aria-label="Modo">
         {tabButton('check', 'Verificação')}
@@ -59,7 +66,7 @@ function SidePanel() {
             <p className="muted">Selecione um texto em qualquer página, clique com o botão direito e escolha “Verificar texto selecionado”. No Google Docs, use o botão do popup do OmniSpell.</p>
           )
         ) : (
-          <RewriteView key={request?.at ?? 0} request={request} />
+          <RewriteView key={request?.at ?? 0} request={request} hold={autoClose.hold} />
         )}
       </section>
     </main>

@@ -3,25 +3,33 @@ import { APPLY_REWRITE_MSG, REWRITE_CONFIG_KEY, REWRITE_MODES } from '../shared/
 import { streamRewrite } from '../shared/rewrite-client';
 import { getRewriteConfig } from '../shared/storage';
 import type { ApplyRewriteMessage, PanelRequest, RewriteMode } from '../shared/types';
-import { originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../providers/rewrite/presets';
+import { REWRITE_PRESETS, originPattern, resolveRewriteConfig, rewriteConfigProblem } from '../providers/rewrite/presets';
 
 type Status = 'idle' | 'streaming' | 'done' | 'error' | 'cancelled';
 
-/** Problem that prevents rewriting (missing key, missing host permission...), or null when ready. */
-async function readiness(): Promise<string | null> {
-  const config = await getRewriteConfig();
-  const problem = rewriteConfigProblem(config);
-  if (problem) return problem;
-  const pattern = originPattern(resolveRewriteConfig(config).url);
-  const granted = await chrome.permissions.contains({ origins: [pattern] });
-  return granted ? null : `Permissão de acesso a ${pattern.replace('/*', '')} ainda não concedida: abra as Configurações e clique em “Salvar”.`;
+interface Readiness {
+  /** What prevents rewriting (missing key, missing host permission...), or null when ready. */
+  problem: string | null;
+  /** Provider and model that will be used, e.g. "Google Gemini API (Free Tier) · gemini-3.5-flash-lite". */
+  provider: string;
 }
 
-/** Problem state kept live: re-evaluated when the user saves the rewrite settings. */
-function useReadiness(): string | null | undefined {
-  const [problem, setProblem] = useState<string | null | undefined>(undefined);
+async function readiness(): Promise<Readiness> {
+  const config = await getRewriteConfig();
+  const resolved = resolveRewriteConfig(config);
+  const provider = `${REWRITE_PRESETS[resolved.preset].label} · ${resolved.model}`;
+  const problem = rewriteConfigProblem(config);
+  if (problem) return { problem, provider };
+  const pattern = originPattern(resolved.url);
+  const granted = await chrome.permissions.contains({ origins: [pattern] });
+  return { provider, problem: granted ? null : `Permissão de acesso a ${pattern.replace('/*', '')} ainda não concedida: abra as Configurações e clique em “Salvar”.` };
+}
+
+/** Readiness kept live: re-evaluated when the user saves the rewrite settings. */
+function useReadiness(): Readiness | undefined {
+  const [state, setState] = useState<Readiness | undefined>(undefined);
   useEffect(() => {
-    const update = () => void readiness().then(setProblem);
+    const update = () => void readiness().then(setState);
     update();
     const onStorage = (changes: Record<string, unknown>, area: string) => area === 'local' && REWRITE_CONFIG_KEY in changes && update();
     chrome.storage.onChanged.addListener(onStorage);
@@ -31,11 +39,12 @@ function useReadiness(): string | null | undefined {
       chrome.permissions.onAdded.removeListener(update);
     };
   }, []);
-  return problem;
+  return state;
 }
 
-export function RewriteView({ request }: { request: PanelRequest | null }) {
-  const problem = useReadiness();
+export function RewriteView({ request, hold }: { request: PanelRequest | null; hold: <T>(work: Promise<T>) => Promise<T> }) {
+  const ready = useReadiness();
+  const problem = ready === undefined ? undefined : ready.problem;
   const [input, setInput] = useState(request?.text ?? '');
   const [mode, setMode] = useState<RewriteMode>('fluent');
   const [output, setOutput] = useState('');
@@ -87,7 +96,8 @@ export function RewriteView({ request }: { request: PanelRequest | null }) {
     if (!source || !request) return;
     const msg: ApplyRewriteMessage = { type: APPLY_REWRITE_MSG, original: request.text, text: output.trim(), editorId: source.editorId, offset: source.offset };
     try {
-      const res: { ok: boolean; error?: string } | undefined = await chrome.tabs.sendMessage(source.tabId, msg, { frameId: source.frameId });
+      // Applying focuses the page's field: keep the panel open meanwhile.
+      const res: { ok: boolean; error?: string } | undefined = await hold(chrome.tabs.sendMessage(source.tabId, msg, { frameId: source.frameId }));
       setMessage(res?.ok ? 'Texto aplicado no campo.' : (res?.error ?? 'Não foi possível aplicar no campo.'));
     } catch {
       setMessage('A aba de origem não está mais disponível.');
@@ -118,6 +128,7 @@ export function RewriteView({ request }: { request: PanelRequest | null }) {
           <button className="primary" disabled={!!problem || !input.trim()} onClick={() => run(input, mode)}>Reescrever</button>
         )}
       </div>
+      {ready && <p className="rw-provider muted">{ready.provider}</p>}
       <label className="rw-label" htmlFor="rw-output">Resultado {status === 'streaming' && <span className="rw-live">• gerando…</span>}</label>
       <output id="rw-output" className="rw-output" aria-live="polite">{output || (status === 'idle' ? 'O texto reescrito aparece aqui.' : '')}</output>
       {status === 'error' && <p className="rw-error" role="alert">{message}</p>}

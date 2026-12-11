@@ -15,3 +15,6 @@
 .rw-actions { display: flex; gap: 8px; }
 .rw-actions button { flex: 1; }
 .rw-error { color: #dc2626; margin: 0; }
+.sp-close { margin-left: auto; border: none; background: none; padding: 0 6px; font-size: 20px; line-height: 1; color: var(--muted); }
+.sp-close:hover { color: var(--fg); }
+.rw-provider { margin: 0; font-size: 11px; }
