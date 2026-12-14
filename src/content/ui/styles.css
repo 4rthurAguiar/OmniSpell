@@ -35,6 +35,8 @@ button { font: inherit; cursor: pointer; }
   position: fixed; padding: 12px 14px; border-radius: 10px; background: #fff; color: #1f2937;
   border: 1px solid #e5e7eb; box-shadow: 0 10px 30px rgba(0, 0, 0, .18);
   font: 13px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; text-align: left;
+  /* Never larger than the viewport: placePanel keeps it 8px inside every edge, the rest scrolls. */
+  max-width: calc(100vw - 16px); max-height: calc(100vh - 16px); overflow-y: auto;
 }
 .panel-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 6px; }
 .icon { border: none; background: none; color: #6b7280; font-size: 18px; line-height: 1; padding: 0 2px; }

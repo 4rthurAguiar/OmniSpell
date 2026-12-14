@@ -16,7 +16,7 @@ export interface UI {
 }
 
 /** Mounts all in-page UI inside <spellcheck-ext-root>'s shadow root so page CSS and ours never mix. */
-export function mountUI(actions: UIActions): UI {
+export function mountUI(actions: UIActions, remoteActions: (ownerFrameId: number) => UIActions): UI {
   const host = document.createElement('spellcheck-ext-root');
   host.setAttribute(WIDGET_ATTR, '');
   host.style.cssText = 'all:initial;position:fixed;top:0;left:0;width:0;height:0;z-index:2147483647;';
@@ -31,9 +31,9 @@ export function mountUI(actions: UIActions): UI {
   };
   ensureAttached();
 
-  const store = createStore<UIState>({ anchor: null, status: 'idle', error: '', matches: [], text: '', summaryOpen: false, card: null, selection: null });
+  const store = createStore<UIState>({ anchor: null, status: 'idle', error: '', matches: [], text: '', summaryOpen: false, card: null, selection: null, portal: false, remote: null });
   const root = createRoot(app);
-  root.render(<App store={store} actions={actions} />);
+  root.render(<App store={store} actions={actions} remoteActions={remoteActions} />);
   const destroy = () => {
     root.unmount();
     host.remove();

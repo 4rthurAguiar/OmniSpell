@@ -1,28 +1,51 @@
-import { useSyncExternalStore, type ReactNode } from 'react';
+import { useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type CSSProperties, type ReactNode } from 'react';
 import { CheckView } from '../../shared/CheckView';
 import { CATEGORY_LABELS } from '../../shared/constants';
 import type { Match } from '../../shared/types';
-import type { CardState, Store, UIActions, UIState } from './store';
+import { placePanel } from './placement';
+import type { CardState, Rect, Status, Store, UIActions, UIState } from './store';
 
 const BADGE = 22;
 const CARD_WIDTH = 320;
 
-type Props = { store: Store<UIState>; actions: UIActions };
+type Props = { store: Store<UIState>; actions: UIActions; remoteActions: (ownerFrameId: number) => UIActions };
 
-export function App({ store, actions }: Props) {
+/** The badge's box: the summary opens from it. */
+const badgeRect = (anchor: Rect): Rect => ({ left: anchor.right - BADGE - 4, top: anchor.bottom - BADGE - 4, right: anchor.right - 4, bottom: anchor.bottom - 4 });
+
+/** Measures the panel before paint and places it inside the viewport (see placePanel). */
+function usePlacement(anchor: Rect, align: 'start' | 'end') {
+  const ref = useRef<HTMLDivElement>(null);
+  const [style, setStyle] = useState<CSSProperties>({ left: 0, top: 0, visibility: 'hidden' });
+  useLayoutEffect(() => {
+    const el = ref.current;
+    if (!el) return;
+    const p = placePanel(anchor, { width: el.offsetWidth, height: el.offsetHeight }, { width: innerWidth, height: innerHeight }, { align });
+    // Runs after every render (content changes the height); only a real move re-renders.
+    setStyle((s) => (s.left === p.left && s.top === p.top && s.visibility === undefined ? s : { left: p.left, top: p.top }));
+  });
+  return [ref, style] as const;
+}
+
+export function App({ store, actions, remoteActions }: Props) {
   const state = useSyncExternalStore(store.subscribe, store.get);
+  const remote = state.remote;
+  const owner = remote?.ownerFrameId;
+  const forOwner = useMemo(() => (owner === undefined ? null : remoteActions(owner)), [owner, remoteActions]);
   // preventDefault on mousedown keeps focus (and the caret) in the page's editor while using the UI.
   return (
     <div onMouseDown={(e) => e.preventDefault()}>
       {state.anchor && state.status !== 'idle' && <Badge state={state} anchor={state.anchor} actions={actions} />}
-      {state.anchor && state.summaryOpen && <Summary state={state} anchor={state.anchor} actions={actions} />}
-      {state.card && <Card card={state.card} actions={actions} />}
+      {!state.portal && state.anchor && state.summaryOpen && <Summary view={state} anchor={state.anchor} actions={actions} />}
+      {remote?.summary && forOwner && <Summary view={remote.summary} anchor={remote.summary.anchor} actions={forOwner} />}
+      {!state.portal && state.card && <Card card={state.card} actions={actions} />}
+      {remote?.card && forOwner && <Card card={remote.card} actions={forOwner} />}
       {state.selection !== null && <SelectionModal text={state.selection} actions={actions} />}
     </div>
   );
 }
 
-function Badge({ state, anchor, actions }: { state: UIState; anchor: DOMRect; actions: UIActions }) {
+function Badge({ state, anchor, actions }: { state: UIState; anchor: Rect; actions: UIActions }) {
   const count = state.matches.length;
   const style = { left: anchor.right - BADGE - 4, top: anchor.bottom - BADGE - 4 };
   let cls = 'badge';
@@ -52,13 +75,14 @@ function Badge({ state, anchor, actions }: { state: UIState; anchor: DOMRect; ac
   );
 }
 
-function Summary({ state, anchor, actions }: { state: UIState; anchor: DOMRect; actions: UIActions }) {
+type SummaryView = { matches: Match[]; text: string; status: Status; error: string };
+
+function Summary({ view: state, anchor, actions }: { view: SummaryView; anchor: Rect; actions: UIActions }) {
   const fixable = state.matches.filter((m) => m.replacements.length).length;
-  const right = Math.max(8, innerWidth - anchor.right);
-  const position = anchor.bottom > 320 ? { right, bottom: innerHeight - anchor.bottom + BADGE + 8 } : { right, top: anchor.bottom + 4 };
+  const [ref, position] = usePlacement(badgeRect(anchor), 'end');
   const word = (m: Match) => state.text.slice(m.offset, m.offset + m.length);
   return (
-    <div className="panel summary" style={position} role="dialog" aria-label="Resumo da verificação">
+    <div ref={ref} className="panel summary" style={position} role="dialog" aria-label="Resumo da verificação">
       <div className="panel-head">
         <strong>{state.matches.length ? `${state.matches.length} problema(s)` : 'Tudo certo!'}</strong>
         <button className="icon" onClick={actions.toggleSummary} aria-label="Fechar">×</button>
@@ -106,10 +130,10 @@ function SelectionModal({ text, actions }: { text: string; actions: UIActions })
 
 function Card({ card, actions }: { card: CardState; actions: UIActions }) {
   const { match, rect, word } = card;
-  const left = Math.max(8, Math.min(rect.left, innerWidth - CARD_WIDTH - 8));
-  const position = rect.bottom + 220 > innerHeight && rect.top > 220 ? { left, bottom: innerHeight - rect.top + 6 } : { left, top: rect.bottom + 6 };
+  const [ref, position] = usePlacement(rect, 'start');
   return (
     <div
+      ref={ref}
       className="panel card"
       style={{ ...position, width: CARD_WIDTH }}
       role="dialog"

@@ -14,6 +14,7 @@ import { LanguageToolProvider } from '../providers/languagetool';
 import { createRewriteProvider, rewriteConfigProblem } from '../providers/rewrite/presets';
 import { applyUserFilters } from '../shared/text';
 import { checkText } from './checker';
+import { routePortalMessage } from '../content/portal';
 
 // ---------- grammar check (one in-flight check per editor: a newer request aborts the older one) ----------
 
@@ -108,6 +109,12 @@ type GdocsCheckMessage = { type: typeof GDOCS_CHECK_MSG; tabId: number };
 type CloseSidePanelMessage = { type: typeof CLOSE_SIDEPANEL_MSG };
 
 chrome.runtime.onMessage.addListener((msg: CheckRequest | OpenRewriteMessage | GdocsCheckMessage | CloseSidePanelMessage, sender, sendResponse) => {
+  // Card/summary of an editor inside an iframe, drawn by the top window (and the actions taken there).
+  const routed = routePortalMessage(msg, sender, (tabId, m, frameId) => chrome.tabs.sendMessage(tabId, m, { frameId }));
+  if (routed) {
+    routed.then(sendResponse);
+    return true;
+  }
   if (msg?.type === CLOSE_SIDEPANEL_MSG && sender.tab) {
     // Relay to the side panel (the worker's own sendMessage reaches extension pages, not itself).
     if (Date.now() - lastSidePanelOpenedAt > CLOSE_GRACE_MS) {

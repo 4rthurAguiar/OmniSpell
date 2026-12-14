@@ -79,6 +79,10 @@ apenas código aqui, sem prosa: fucntion() {}
   <h2>iframe (ativação sob demanda)</h2>
   <iframe title="iframe de teste" srcdoc="<textarea style='width:95%;height:120px;font:15px system-ui'>Esse textarea esta dentro de um iframe e tem erros de acentuacao.</textarea>"></iframe>
 
+  <h2>iframe baixinho de 85 px (editor estilo TinyMCE/GLPI)</h2>
+  <p><small>O card de correção e o resumo (“Corrigir tudo”) devem aparecer por cima da página inteira, sem serem cortados pelas bordas do iframe; aplicar uma sugestão corrige o texto dentro do iframe.</small></p>
+  <iframe id="glpi-iframe" title="Editor TinyMCE simulado" style="width:100%;height:85px;border:2px solid #94a3b8;padding:3px;box-sizing:border-box" srcdoc="<!doctype html><html><head><style>body{margin:6px 8px;font:14px/1.4 system-ui}</style></head><body contenteditable='true'><p>Prezado, o chamado foi atualisado e a excessão do sistema ja foi corrigida. Qualquer duvida estou a disposição.</p></body></html>"></iframe>
+
   <h2>Shadow DOM aberto</h2>
   <div id="shadow-host"></div>
   <script>
@@ -86,5 +90,11 @@ apenas código aqui, sem prosa: fucntion() {}
     document.getElementById('remove-ta').addEventListener('click', () => document.getElementById('ta')?.remove());
     root.innerHTML = '<textarea style="width:100%;box-sizing:border-box;min-height:80px;font:15px system-ui;padding:10px">Texto dentro de um shadow root com um erro: voce.</textarea>';
   </script>
+  <!-- Chat de atendimento fixo no rodapé: o card deve abrir PARA CIMA, inteiro na tela. -->
+  <div style="height:120px"></div>
+  <div style="position:fixed;left:50%;bottom:0;transform:translateX(-50%);width:min(560px,96vw);background:#f1f5f9;border:1px solid #cbd5e1;border-bottom:none;border-radius:8px 8px 0 0;padding:6px 8px;box-shadow:0 -4px 16px rgba(0,0,0,.12)">
+    <small>Chat de atendimento (iframe de 80 px no rodapé)</small>
+    <iframe id="chat-iframe" title="Chat de atendimento simulado" style="display:block;width:100%;height:80px;border:1px solid #94a3b8;background:#fff" srcdoc="<!doctype html><html><head><style>body{margin:6px 8px;font:14px/1.4 system-ui}</style></head><body contenteditable='true'><p>Ola, seu pedido esta em analize. Vou verificar com a equipe e retorno em breve.</p></body></html>"></iframe>
+  </div>
 </body>
 </html>

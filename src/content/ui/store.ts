@@ -1,16 +1,20 @@
 import type { Match } from '../../shared/types';
+import type { RemoteView } from '../portal';
+
+/** The DOMRect fields the UI uses (also what crosses frames as plain JSON). */
+export type Rect = Pick<DOMRect, 'left' | 'top' | 'right' | 'bottom'>;
 
 export type Status = 'idle' | 'checking' | 'done' | 'error';
 
 export interface CardState {
   match: Match;
-  rect: DOMRect;
+  rect: Rect;
   word: string;
 }
 
 export interface UIState {
   /** Rect of the active editor; null hides the badge. */
-  anchor: DOMRect | null;
+  anchor: Rect | null;
   status: Status;
   error: string;
   matches: Match[];
@@ -19,6 +23,10 @@ export interface UIState {
   card: CardState | null;
   /** Text of a "Verificar texto selecionado" request shown in the modal (side panel fallback). */
   selection: string | null;
+  /** In an iframe: card and summary are drawn by the top window (portal), not here. */
+  portal: boolean;
+  /** In the top window: card/summary mirrored from an iframe's editor. */
+  remote: RemoteView | null;
 }
 
 export interface UIActions {

@@ -3,11 +3,15 @@
 import { APPLY_REWRITE_MSG, CHECK_SELECTION_MSG } from '../shared/constants';
 import { deepActiveElement, findEditor } from '../shared/dom';
 import type { ApplyRewriteMessage } from '../shared/types';
+import { answerOffsetRequests } from './frame-offset';
+import { PORTAL_ACTION_MSG, PORTAL_STATE_MSG, type PortalAction, type PortalState } from './portal';
 
 interface Engine {
   start(editor: HTMLElement): Promise<void>;
   checkSelection(text: string): Promise<void>;
   applyRewriteMessage(msg: ApplyRewriteMessage): Promise<{ ok: boolean; error?: string }>;
+  portalState(msg: PortalState): Promise<{ ok: boolean }>;
+  portalAction(msg: PortalAction): Promise<{ ok: boolean }>;
 }
 
 let engine: Promise<Engine> | null = null;
@@ -27,6 +31,7 @@ const inGoogleDocs = [location.origin, ...Array.from(location.ancestorOrigins ??
 if (!inGoogleDocs) {
   document.addEventListener('focusin', onFocus, true);
   onFocus();
+  answerOffsetRequests(); // child iframes (cross-origin) ask where they are, to place their card in the top window
 
   chrome.runtime.onMessage.addListener((msg: { type?: string; text?: string } | ApplyRewriteMessage, _sender, sendResponse) => {
     // Side panel fallback: the service worker asks this frame to show the selection check in a modal.
@@ -36,6 +41,14 @@ if (!inGoogleDocs) {
         .then((e) => e.applyRewriteMessage(msg as ApplyRewriteMessage))
         .then(sendResponse, (e) => sendResponse({ ok: false, error: String(e) }));
       return true; // async response
+    }
+    // Portal: the top window may not have loaded the engine yet (the user only clicked inside an iframe);
+    // loading it here and answering after rendering makes the very first card show up.
+    if (msg?.type === PORTAL_STATE_MSG || msg?.type === PORTAL_ACTION_MSG) {
+      load()
+        .then((e) => (msg.type === PORTAL_STATE_MSG ? e.portalState(msg as PortalState) : e.portalAction(msg as PortalAction)))
+        .then(sendResponse, () => sendResponse({ ok: false }));
+      return true;
     }
     return false;
   });

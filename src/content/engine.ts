@@ -5,6 +5,8 @@ import { getSettings, isHostDisabled, onSettingsChanged, toggleInList } from '..
 import { applyUserFilters, fixAllOrder, rebase, segmentSentences } from '../shared/text';
 import type { ApplyRewriteMessage, CheckRequest, CheckResponse, Match, Settings } from '../shared/types';
 import { installDismiss } from './dismiss';
+import { frameOffset } from './frame-offset';
+import { PORTAL_ACTION_MSG, applyPortalState, buildPortalState, createRemoteActions, runPortalAction, type PortalAction, type PortalState } from './portal';
 import { createAdapter, type EditorAdapter } from './editor-adapter';
 import { createHighlighter, removeHighlightStyles, visibleRect, type Highlighter } from './highlighter';
 import { mountUI, type UI } from './ui/mount';
@@ -25,6 +27,62 @@ let cardSession: Session | null = null;
 let hoverTimer = 0;
 let hideTimer = 0;
 let cleanupTimer = 0;
+
+// ---------- portal: an iframe's card/summary drawn by the top window (iframes clip what they paint) ----------
+
+const inFrame = window !== window.top;
+/** Iframe side: true while the top window draws our card/summary; false = render them here (fallback). */
+let portal = inFrame;
+const portalInstance = crypto.randomUUID();
+let portalSeq = 0;
+let lastPortalKey = JSON.stringify({ card: null, summary: null });
+let portalQueued = false;
+/** Top side: last seq seen per iframe engine instance. */
+const portalSeen = new Map<string, number>();
+
+function schedulePortalPush(): void {
+  if (!portal || portalQueued) return;
+  portalQueued = true;
+  queueMicrotask(() => {
+    portalQueued = false;
+    void pushPortal();
+  });
+}
+
+async function pushPortal(): Promise<void> {
+  const seq = ++portalSeq;
+  const state = ui.store.get();
+  const open = !!state.card || (state.summaryOpen && !!state.anchor);
+  // Nothing open: no offset needed, so the message still goes out synchronously during pagehide.
+  const offset = open ? await frameOffset(window) : { x: 0, y: 0 };
+  if (!offset) return fallbackToLocal();
+  const msg = buildPortalState(state, offset, portalInstance, seq);
+  const key = JSON.stringify({ card: msg.card, summary: msg.summary });
+  if (key === lastPortalKey) return;
+  lastPortalKey = key;
+  const res: { ok?: boolean } | undefined = await chrome.runtime.sendMessage(msg).catch(() => undefined);
+  if (!res?.ok && open && portal) fallbackToLocal();
+}
+
+/** The top window cannot show it (no content script there, cross-origin parent not answering...). */
+function fallbackToLocal(): void {
+  portal = false;
+  ui.store.set({ portal: false });
+}
+
+function sendPortalAction(msg: PortalAction): void {
+  const owner = msg.ownerFrameId;
+  const drop = () => ui.store.get().remote?.ownerFrameId === owner && ui.store.set({ remote: null });
+  chrome.runtime.sendMessage(msg).then((r?: { ok?: boolean }) => r?.ok || drop(), drop); // owner frame gone: no orphan card
+}
+
+/** Top side: asks the iframe that owns the mirrored card/summary to close or re-measure it. */
+function remoteControl(action: 'dismiss' | 'reposition'): void {
+  const remote = ui.store.get().remote;
+  if (!remote) return;
+  if (action === 'dismiss') ui.store.set({ remote: null });
+  sendPortalAction({ type: PORTAL_ACTION_MSG, action, args: [], ownerFrameId: remote.ownerFrameId });
+}
 
 /** This frame's host and its ancestors' hosts: disabling the tab's site also covers its iframes. */
 function pageHosts(): string[] {
@@ -261,6 +319,7 @@ function reposition(): void {
     repositionQueued = false;
     for (const s of sessions.values()) s.highlighter.sync();
     if (active) publishActive();
+    remoteControl('reposition'); // top window scrolled/resized: the iframe re-sends its rects
     const card = ui.store.get().card;
     if (!card || !cardSession) return;
     const rect = cardSession.highlighter.rectOf(card.match);
@@ -305,6 +364,8 @@ const actions: UIActions = {
     void toggleInList('dictionary', word, true);
   },
   openCard(match) {
+    // From the summary list: the card replaces the summary instead of stacking on it.
+    ui.store.set({ summaryOpen: false });
     if (active) openCard(active, match);
   },
   closeCard,
@@ -399,10 +460,16 @@ function teardown(): void {
 function init(): Promise<void> {
   return (started ??= (async () => {
     settings = await getSettings();
-    ui = mountUI(actions);
+    ui = mountUI(actions, (owner) => createRemoteActions(owner, sendPortalAction));
     const signal = lifetime.signal;
     const unsubscribe = onSettingsChanged(onSettings);
     signal.addEventListener('abort', unsubscribe);
+    if (inFrame) {
+      // Card/summary changes are mirrored to the top window (teardown/pagehide close them: an empty state).
+      ui.store.set({ portal });
+      const unsubscribePortal = ui.store.subscribe(schedulePortalPush);
+      signal.addEventListener('abort', unsubscribePortal);
+    }
 
     document.addEventListener('focusin', onFocusIn, { capture: true, signal });
     installDismiss(
@@ -412,6 +479,7 @@ function init(): Promise<void> {
         outside(e) {
           closeCard();
           if (ui.store.get().summaryOpen) ui.store.set({ summaryOpen: false });
+          remoteControl('dismiss');
           // Primary button only: a right-click opens the context menu ("Reformular com IA"), not a dismissal.
           if (e.button === 0) chrome.runtime.sendMessage({ type: CLOSE_SIDEPANEL_MSG }).catch(() => {});
         },
@@ -422,6 +490,7 @@ function init(): Promise<void> {
         escape() {
           closeCard();
           ui.store.set({ summaryOpen: false, selection: null });
+          remoteControl('dismiss');
         },
       },
       signal,
@@ -453,6 +522,31 @@ export async function start(editor: HTMLElement): Promise<void> {
 export async function applyRewriteMessage(msg: ApplyRewriteMessage): Promise<{ ok: boolean; error?: string }> {
   await init();
   return applyRewrite(msg);
+}
+
+/** Top window: shows (or hides) the card/summary an iframe sent through the service worker. */
+export async function portalState(msg: PortalState): Promise<{ ok: boolean }> {
+  await init();
+  ui.ensureAttached();
+  const next = applyPortalState(ui.store.get().remote, msg, portalSeen);
+  if (next !== undefined) ui.store.set({ remote: next });
+  return { ok: true };
+}
+
+/** Iframe: an action taken on our card/summary in the top window (apply, fix all, ignore...). */
+export async function portalAction(msg: PortalAction): Promise<{ ok: boolean }> {
+  await init();
+  const ok = runPortalAction(msg, actions, {
+    dismiss() {
+      closeCard();
+      ui.store.set({ summaryOpen: false });
+    },
+    reposition() {
+      lastPortalKey = ''; // same rects in our frame, but the frame itself moved in the top window
+      schedulePortalPush();
+    },
+  });
+  return { ok };
 }
 
 /** Shows the in-page selection check modal (used when chrome.sidePanel is unavailable). */
