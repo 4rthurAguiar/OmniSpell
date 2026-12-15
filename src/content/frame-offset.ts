@@ -58,13 +58,25 @@ export function frameOffset(win: Window = window, timeoutMs = ASK_TIMEOUT_MS): P
   });
 }
 
+/** Finds the <iframe>/<frame> whose contentWindow is `source`, searching light DOM first and then open shadow roots. */
+export function findFrameForWindow(root: Document | ShadowRoot, source: MessageEventSource): Element | null {
+  for (const el of root.querySelectorAll('iframe, frame')) {
+    if ((el as HTMLIFrameElement).contentWindow === source) return el;
+  }
+  for (const el of root.querySelectorAll('*')) {
+    if (!el.shadowRoot) continue;
+    const nested = findFrameForWindow(el.shadowRoot, source);
+    if (nested) return nested;
+  }
+  return null;
+}
+
 /** Installed in every frame by the loader: tells a child frame where it is in the top viewport. */
 export function answerOffsetRequests(win: Window = window): void {
   win.addEventListener('message', async (e) => {
     const d = e.data;
     if (d?.source !== TAG || d.type !== 'ask' || typeof d.id !== 'string' || !e.source) return;
-    // shortcut: iframes inside shadow roots are not found, the child then renders locally; walk shadow roots if needed.
-    const frame = Array.from(win.document.querySelectorAll('iframe, frame')).find((f) => (f as HTMLIFrameElement).contentWindow === e.source);
+    const frame = findFrameForWindow(win.document, e.source);
     if (!frame) return;
     const own = await frameOffset(win);
     if (!own) return; // the child times out and renders locally

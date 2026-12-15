@@ -31,8 +31,11 @@ let cleanupTimer = 0;
 // ---------- portal: an iframe's card/summary drawn by the top window (iframes clip what they paint) ----------
 
 const inFrame = window !== window.top;
+const PORTAL_RETRY_MSG_MS = 1000;
+const PORTAL_RETRY_OFFSET_MS = 5000;
 /** Iframe side: true while the top window draws our card/summary; false = render them here (fallback). */
 let portal = inFrame;
+let portalRetryAt = 0;
 const portalInstance = crypto.randomUUID();
 let portalSeq = 0;
 let lastPortalKey = JSON.stringify({ card: null, summary: null });
@@ -41,7 +44,12 @@ let portalQueued = false;
 const portalSeen = new Map<string, number>();
 
 function schedulePortalPush(): void {
-  if (!portal || portalQueued) return;
+  if (!inFrame || portalQueued) return;
+  if (!portal) {
+    const s = ui.store.get();
+    const open = !!s.card || (s.summaryOpen && !!s.anchor);
+    if (!open || Date.now() < portalRetryAt) return;
+  }
   portalQueued = true;
   queueMicrotask(() => {
     portalQueued = false;
@@ -55,19 +63,30 @@ async function pushPortal(): Promise<void> {
   const open = !!state.card || (state.summaryOpen && !!state.anchor);
   // Nothing open: no offset needed, so the message still goes out synchronously during pagehide.
   const offset = open ? await frameOffset(window) : { x: 0, y: 0 };
-  if (!offset) return fallbackToLocal();
+  if (seq !== portalSeq) return; // superseded by a newer push while awaiting frameOffset
+  if (!offset) return fallbackToLocal(PORTAL_RETRY_OFFSET_MS);
   const msg = buildPortalState(state, offset, portalInstance, seq);
   const key = JSON.stringify({ card: msg.card, summary: msg.summary });
-  if (key === lastPortalKey) return;
-  lastPortalKey = key;
+  if (key === lastPortalKey && portal) return;
   const res: { ok?: boolean } | undefined = await chrome.runtime.sendMessage(msg).catch(() => undefined);
-  if (!res?.ok && open && portal) fallbackToLocal();
+  if (seq !== portalSeq) return;
+  if (res?.ok) {
+    lastPortalKey = key;
+    if (!portal) {
+      portal = true;
+      ui.store.set({ portal: true });
+    }
+  } else if (open) {
+    fallbackToLocal(PORTAL_RETRY_MSG_MS);
+  }
 }
 
-/** The top window cannot show it (no content script there, cross-origin parent not answering...). */
-function fallbackToLocal(): void {
+/** The top window cannot show it right now (still loading, cross-origin parent not answering...): render locally and retry later. */
+function fallbackToLocal(retryDelayMs: number): void {
   portal = false;
-  ui.store.set({ portal: false });
+  lastPortalKey = '';
+  portalRetryAt = Date.now() + retryDelayMs;
+  if (ui.store.get().portal) ui.store.set({ portal: false });
 }
 
 function sendPortalAction(msg: PortalAction): void {
@@ -257,7 +276,7 @@ function publishActive(): void {
 
 function activate(el: HTMLElement): void {
   if (!isEnabledHere()) return;
-  ui.ensureAttached();
+  ui.ensureAttached(el);
   let session = sessions.get(el);
   if (!session) {
     session = new Session(el);
@@ -294,6 +313,7 @@ function onBlur(): void {
 function openCard(session: Session, match: Match): void {
   const rect = session.highlighter.rectOf(match);
   if (!rect) return;
+  ui.ensureAttached(session.el);
   clearTimeout(hideTimer);
   cardSession = session;
   ui.store.set({ card: { match, rect, word: session.text.slice(match.offset, match.offset + match.length) } });
@@ -374,6 +394,7 @@ const actions: UIActions = {
     else scheduleHide();
   },
   toggleSummary() {
+    ui.ensureAttached(active?.el);
     ui.store.set({ summaryOpen: !ui.store.get().summaryOpen });
   },
   closeSelection() {

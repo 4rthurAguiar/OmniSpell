@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { JSDOM } from 'jsdom';
-import { answerOffsetRequests, frameOffset, sameOriginOffset } from '../src/content/frame-offset.ts';
+import { answerOffsetRequests, findFrameForWindow, frameOffset, sameOriginOffset } from '../src/content/frame-offset.ts';
 import {
   PORTAL_ACTION_MSG,
   PORTAL_STATE_MSG,
@@ -128,6 +128,14 @@ test('cross-origin request nobody answers times out to null (local rendering fal
   const top = fakeWindow(null); // no loader listening up there
   const leaf = fakeWindow(top, { left: 1, top: 1 });
   assert.equal(await frameOffset(leaf as unknown as Window, 30), null);
+});
+
+test('findFrameForWindow locates iframes nested inside open shadow roots', () => {
+  const { window } = new JSDOM('<!doctype html><body><div id="wc"></div></body>');
+  const shadow = window.document.getElementById('wc')!.attachShadow({ mode: 'open' });
+  const iframe = window.document.createElement('iframe');
+  shadow.append(iframe);
+  assert.equal(findFrameForWindow(window.document, iframe.contentWindow!), iframe);
 });
 
 // ---------- protocol ----------

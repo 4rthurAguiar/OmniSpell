@@ -190,7 +190,12 @@ class MirrorHighlighter implements Highlighter {
     const s = this.box.style;
     for (const p of COPIED_STYLES) s[p] = cs[p];
     const rect = el.getBoundingClientRect();
-    Object.assign(s, { left: `${rect.left}px`, top: `${rect.top}px`, width: `${rect.width}px`, height: `${rect.height}px` });
+    // If an ancestor (e.g. a transformed <dialog> or <html>) offsets fixed positioning, compensate via the shadow host.
+    const root = this.box.getRootNode();
+    const hostRect = root instanceof ShadowRoot ? root.host.getBoundingClientRect() : null;
+    const dx = hostRect ? hostRect.left : 0;
+    const dy = hostRect ? hostRect.top : 0;
+    Object.assign(s, { left: `${rect.left - dx}px`, top: `${rect.top - dy}px`, width: `${rect.width}px`, height: `${rect.height}px` });
     // Hide what scrolling ancestors clip away, so underlines never float outside the field's container.
     const visible = rect.width && rect.height ? visibleRect(el) : null;
     s.display = visible ? 'block' : 'none';

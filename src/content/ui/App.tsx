@@ -8,7 +8,12 @@ import type { CardState, Rect, Status, Store, UIActions, UIState } from './store
 const BADGE = 22;
 const CARD_WIDTH = 320;
 
-type Props = { store: Store<UIState>; actions: UIActions; remoteActions: (ownerFrameId: number) => UIActions };
+type Props = {
+  store: Store<UIState>;
+  actions: UIActions;
+  remoteActions: (ownerFrameId: number) => UIActions;
+  syncTopLayer?: (visible: boolean, bringToFront: boolean) => void;
+};
 
 /** The badge's box: the summary opens from it. */
 const badgeRect = (anchor: Rect): Rect => ({ left: anchor.right - BADGE - 4, top: anchor.bottom - BADGE - 4, right: anchor.right - 4, bottom: anchor.bottom - 4 });
@@ -27,20 +32,41 @@ function usePlacement(anchor: Rect, align: 'start' | 'end') {
   return [ref, style] as const;
 }
 
-export function App({ store, actions, remoteActions }: Props) {
+export function App({ store, actions, remoteActions, syncTopLayer }: Props) {
   const state = useSyncExternalStore(store.subscribe, store.get);
   const remote = state.remote;
   const owner = remote?.ownerFrameId;
   const forOwner = useMemo(() => (owner === undefined ? null : remoteActions(owner)), [owner, remoteActions]);
+  const showBadge = !!(state.anchor && state.status !== 'idle');
+  const showLocalSummary = !state.portal && !!(state.anchor && state.summaryOpen);
+  const showRemoteSummary = !!(remote?.summary && forOwner);
+  const showLocalCard = !state.portal && !!state.card;
+  const showRemoteCard = !!(remote?.card && forOwner);
+  const showSelection = state.selection !== null;
+  const hasVisible = showBadge || showLocalSummary || showRemoteSummary || showLocalCard || showRemoteCard || showSelection;
+  // Changes whenever a correction panel opens or switches target, re-promoting the overlay to the top of the Top Layer.
+  const panelKey = [
+    showLocalCard ? `lc:${state.card!.match.id}` : '',
+    showRemoteCard ? `rc:${remote!.instance}:${remote!.card!.match.id}` : '',
+    showLocalSummary ? 'ls' : '',
+    showRemoteSummary ? `rs:${remote!.instance}` : '',
+    showSelection ? 'sel' : '',
+  ].join('|');
+  const prevPanelKey = useRef('');
+  useLayoutEffect(() => {
+    const bringToFront = panelKey !== prevPanelKey.current && panelKey !== '||||';
+    prevPanelKey.current = panelKey;
+    syncTopLayer?.(hasVisible, bringToFront);
+  }, [hasVisible, panelKey, syncTopLayer]);
   // preventDefault on mousedown keeps focus (and the caret) in the page's editor while using the UI.
   return (
     <div onMouseDown={(e) => e.preventDefault()}>
-      {state.anchor && state.status !== 'idle' && <Badge state={state} anchor={state.anchor} actions={actions} />}
-      {!state.portal && state.anchor && state.summaryOpen && <Summary view={state} anchor={state.anchor} actions={actions} />}
-      {remote?.summary && forOwner && <Summary view={remote.summary} anchor={remote.summary.anchor} actions={forOwner} />}
-      {!state.portal && state.card && <Card card={state.card} actions={actions} />}
-      {remote?.card && forOwner && <Card card={remote.card} actions={forOwner} />}
-      {state.selection !== null && <SelectionModal text={state.selection} actions={actions} />}
+      {showBadge && <Badge state={state} anchor={state.anchor!} actions={actions} />}
+      {showLocalSummary && <Summary view={state} anchor={state.anchor!} actions={actions} />}
+      {showRemoteSummary && <Summary view={remote!.summary!} anchor={remote!.summary!.anchor} actions={forOwner!} />}
+      {showLocalCard && <Card card={state.card!} actions={actions} />}
+      {showRemoteCard && <Card card={remote!.card!} actions={forOwner!} />}
+      {showSelection && <SelectionModal text={state.selection!} actions={actions} />}
     </div>
   );
 }
